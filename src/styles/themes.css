@@ -1,0 +1,136 @@
+/* ==========================================================================
+   AIDC 智算数据中心拓扑生成工具 - 双主题设计系统 (浅色标书风 / 深色大屏风)
+   ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  /* 工作台 UI 色板 */
+  --ui-bg: #f1f5f9;
+  --ui-surface: #ffffff;
+  --ui-surface-2: #f8fafc;
+  --ui-surface-hover: #f1f5f9;
+  --ui-border: #cbd5e1;
+  --ui-border-soft: #e2e8f0;
+  --ui-text: #0f172a;
+  --ui-text-muted: #475569;
+  --ui-text-subtle: #64748b;
+  --ui-accent: #1d4ed8;
+  --ui-accent-hover: #1e40af;
+  --ui-accent-soft: #eff6ff;
+  --ui-danger: #dc2626;
+  --ui-danger-soft: #fef2f2;
+  --ui-warn: #d97706;
+  --ui-warn-soft: #fffbeb;
+  --ui-ok: #059669;
+  --ui-ok-soft: #ecfdf5;
+  --ui-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
+
+  /* 画布与 SVG 图纸色板（标书白底打印友好） */
+  --canvas-bg: #e2e8f0;
+  --svg-bg: #ffffff;
+  --svg-grid: #f1f5f9;
+  --svg-title-bg: #0f172a;
+  --svg-title-text: #ffffff;
+  --svg-title-sub: #cbd5e1;
+  --svg-footer-bg: #f8fafc;
+  --svg-border: #cbd5e1;
+  --svg-text: #0f172a;
+  --svg-text-muted: #475569;
+  --svg-card-bg: #ffffff;
+  --svg-card-stroke: #94a3b8;
+  --svg-card-shadow: rgba(15, 23, 42, 0.08);
+  --svg-pill-bg: #f1f5f9;
+
+  /* 五大平面专属色系 */
+  --plane-core: #c2410c;
+  --plane-core-bg: #fff7ed;
+  --plane-core-border: #fdba74;
+
+  --plane-param: #1d4ed8;
+  --plane-param-bg: #eff6ff;
+  --plane-param-border: #93c5fd;
+
+  --plane-data: #0d9488;
+  --plane-data-bg: #f0fdfa;
+  --plane-data-border: #5eead4;
+
+  --plane-biz: #6d28d9;
+  --plane-biz-bg: #f5f3ff;
+  --plane-biz-border: #c4b5fd;
+
+  --plane-mgmt: #64748b;
+  --plane-mgmt-bg: #f8fafc;
+  --plane-mgmt-border: #cbd5e1;
+
+  --plane-pool: #334155;
+  --plane-pool-bg: #f8fafc;
+  --plane-pool-border: #cbd5e1;
+
+  --mlag-color: #d97706;
+}
+
+[data-theme="dark"] {
+  /* 工作台 UI 色板 */
+  --ui-bg: #0b1120;
+  --ui-surface: #111827;
+  --ui-surface-2: #1e293b;
+  --ui-surface-hover: #273549;
+  --ui-border: #334155;
+  --ui-border-soft: #1e293b;
+  --ui-text: #f1f5f9;
+  --ui-text-muted: #cbd5e1;
+  --ui-text-subtle: #94a3b8;
+  --ui-accent: #38bdf8;
+  --ui-accent-hover: #0ea5e9;
+  --ui-accent-soft: rgba(56, 189, 248, 0.14);
+  --ui-danger: #f87171;
+  --ui-danger-soft: rgba(248, 113, 113, 0.15);
+  --ui-warn: #fbbf24;
+  --ui-warn-soft: rgba(251, 191, 36, 0.15);
+  --ui-ok: #34d399;
+  --ui-ok-soft: rgba(52, 211, 153, 0.14);
+  --ui-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+
+  /* 画布与 SVG 图纸色板（科技大屏汇报友好） */
+  --canvas-bg: #020617;
+  --svg-bg: #0b1120;
+  --svg-grid: #111c33;
+  --svg-title-bg: #0f172a;
+  --svg-title-text: #f8fafc;
+  --svg-title-sub: #94a3b8;
+  --svg-footer-bg: #0f172a;
+  --svg-border: #1e293b;
+  --svg-text: #f1f5f9;
+  --svg-text-muted: #94a3b8;
+  --svg-card-bg: #131c31;
+  --svg-card-stroke: #334155;
+  --svg-card-shadow: rgba(0, 0, 0, 0.5);
+  --svg-pill-bg: #1e293b;
+
+  /* 五大平面专属色系（暗底高对比霓虹） */
+  --plane-core: #fb923c;
+  --plane-core-bg: rgba(251, 146, 60, 0.08);
+  --plane-core-border: rgba(251, 146, 60, 0.42);
+
+  --plane-param: #38bdf8;
+  --plane-param-bg: rgba(56, 189, 248, 0.09);
+  --plane-param-border: rgba(56, 189, 248, 0.45);
+
+  --plane-data: #2dd4bf;
+  --plane-data-bg: rgba(45, 212, 191, 0.08);
+  --plane-data-border: rgba(45, 212, 191, 0.42);
+
+  --plane-biz: #a78bfa;
+  --plane-biz-bg: rgba(167, 139, 250, 0.08);
+  --plane-biz-border: rgba(167, 139, 250, 0.42);
+
+  --plane-mgmt: #94a3b8;
+  --plane-mgmt-bg: rgba(148, 163, 184, 0.06);
+  --plane-mgmt-border: rgba(148, 163, 184, 0.32);
+
+  --plane-pool: #cbd5e1;
+  --plane-pool-bg: rgba(30, 41, 59, 0.45);
+  --plane-pool-border: #334155;
+
+  --mlag-color: #fbbf24;
+}

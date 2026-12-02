@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>智算数据中心（AIDC）交换机组网拓扑生成工具</title>
+  <link rel="stylesheet" href="./styles/themes.css" />
+  <link rel="stylesheet" href="./styles/main.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 顶部全局工具栏 -->
+    <header class="topbar">
+      <div class="topbar-group">
+        <div class="brand">
+          <span class="brand-badge">AI</span>
+          <span>AIDC 组网拓扑设计器</span>
+        </div>
+        <div class="divider-v"></div>
+        <select id="presetSelect" title="一键加载典型智算集群规模预设" style="width: 225px;">
+          <option value="small_64gpu">小型智算微集群（8台 / 64卡）</option>
+          <option value="medium_512gpu" selected>中型标准智算集群（64台 / 512卡）</option>
+          <option value="large_1024gpu">大型千卡智算集群（128台 / 1024卡）</option>
+          <option value="mega_4096gpu">超大规模多Pod集群（512台 / 4096卡）</option>
+        </select>
+        <button class="btn btn-accent-outline" id="btnAutoBalance" title="根据当前服务器规模与单台交换机端口数，自动推算推荐交换机数量">⚡ 智能配平交换机</button>
+      </div>
+
+      <div class="topbar-group">
+        <div class="segmented" id="displayModeSeg" title="切换节点折叠粒度">
+          <button data-mode="expanded">全展开</button>
+          <button data-mode="representative" class="active">首尾省略</button>
+          <button data-mode="stacked">叠卡聚合</button>
+        </div>
+
+        <div class="plane-toggles" id="planeToggles" title="点击控制各网络平面显隐">
+          <button class="plane-chip active" data-plane="core" style="color: var(--plane-core);"><span class="dot" style="background: var(--plane-core);"></span>核心外网</button>
+          <button class="plane-chip active" data-plane="param" style="color: var(--plane-param);"><span class="dot" style="background: var(--plane-param);"></span>参数面</button>
+          <button class="plane-chip active" data-plane="data" style="color: var(--plane-data);"><span class="dot" style="background: var(--plane-data);"></span>数据面</button>
+          <button class="plane-chip active" data-plane="biz" style="color: var(--plane-biz);"><span class="dot" style="background: var(--plane-biz);"></span>业务面</button>
+          <button class="plane-chip active" data-plane="mgmt" style="color: var(--plane-mgmt);"><span class="dot" style="background: var(--plane-mgmt);"></span>管理面</button>
+        </div>
+
+        <button class="btn" id="btnToggleTheme" title="切换浅色标书风 / 深色大屏风">🌗 主题</button>
+
+        <div class="dropdown" id="exportDropdown">
+          <button class="btn btn-primary" id="btnExportMenu">⬇ 导出拓扑与清单 ▾</button>
+          <div class="dropdown-menu">
+            <button class="dropdown-item" data-export="png2x"><span>导出高清 PNG (2× 标书)</span><span class="tag">PNG</span></button>
+            <button class="dropdown-item" data-export="png4x"><span>导出超清 PNG (4× 打印)</span><span class="tag">4K</span></button>
+            <button class="dropdown-item" data-export="svg"><span>导出无损矢量图</span><span class="tag">SVG</span></button>
+            <button class="dropdown-item" data-export="drawio"><span>导出 Draw.io 可编辑图</span><span class="tag">.drawio</span></button>
+            <div style="height:1px;background:var(--ui-border-soft);margin:3px 0;"></div>
+            <button class="dropdown-item" data-export="bom"><span>导出设备与线缆 BOM 表</span><span class="tag">CSV</span></button>
+            <button class="dropdown-item" data-export="json"><span>保存当前方案配置</span><span class="tag">JSON</span></button>
+            <button class="dropdown-item" data-export="import"><span>导入已有 JSON 方案...</span><span class="tag">读取</span></button>
+          </div>
+        </div>
+        <input type="file" id="jsonImportInput" accept=".json" style="display:none;" />
+      </div>
+    </header>
+
+    <!-- 主工作区 -->
+    <div class="workspace">
+      <!-- 左侧参数录入与款型配置面板 -->
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-tabs">
+          <button class="sidebar-tab active" data-tab="servers">1. 服务器池</button>
+          <button class="sidebar-tab" data-tab="switches">2. 五平面交换机</button>
+          <button class="sidebar-tab" data-tab="policy">3. 架构与图纸</button>
+        </div>
+
+        <div class="sidebar-body">
+          <!-- Tab 1: 服务器与存储资源池 -->
+          <div class="tab-pane active" id="tab-servers">
+            <div style="display:flex;gap:6px;">
+              <select id="newServerTemplateSelect" style="flex:1;"></select>
+              <button class="btn btn-primary btn-sm" id="btnAddServer">+ 添加节点组</button>
+            </div>
+            <div id="serverListContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
+          </div>
+
+          <!-- Tab 2: 五大网络平面交换机配置 -->
+          <div class="tab-pane" id="tab-switches">
+            <div id="switchConfigContainer" style="display:flex;flex-direction:column;gap:10px;"></div>
+          </div>
+
+          <!-- Tab 3: 全局架构策略与图纸标题 -->
+          <div class="tab-pane" id="tab-policy">
+            <div id="policyConfigContainer" style="display:flex;flex-direction:column;gap:10px;"></div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 右侧主拓扑画布 + 底部校验与 BOM 抽屉 -->
+      <main class="main-stage">
+        <button class="btn btn-sm sidebar-toggle-fab" id="btnToggleSidebar" title="收起或展开左侧参数面板">◧ 面板</button>
+
+        <div class="canvas-container" id="canvasContainer">
+          <div id="svgMount"></div>
+          <div class="node-tooltip" id="nodeTooltip"></div>
+        </div>
+
+        <div class="zoom-controls">
+          <button class="btn btn-sm" id="btnZoomOut" title="缩小">－</button>
+          <span class="zoom-label" id="zoomLabel">100%</span>
+          <button class="btn btn-sm" id="btnZoomIn" title="放大">＋</button>
+          <button class="btn btn-sm" id="btnZoomFit" title="自适应窗口全览">适应画布</button>
+        </div>
+
+        <!-- 底部可折叠校验与 BOM 面板 -->
+        <section class="bottom-drawer collapsed" id="bottomDrawer">
+          <div class="drawer-header" id="drawerToggle">
+            <div class="drawer-summary-pills" id="drawerSummaryPills"></div>
+            <span style="font-size:11.5px;color:var(--ui-text-muted);font-weight:600;" id="drawerToggleHint">▲ 展开端口校验与 BOM 物料清单</span>
+          </div>
+          <div class="drawer-body" id="drawerBody"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

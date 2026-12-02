@@ -1,0 +1,19 @@
+{
+  "name": "aidc-topology-designer",
+  "version": "1.0.0",
+  "description": "智算数据中心（AIDC）交换机组网拓扑离线生成与导出工具",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/bundle-single-html.mjs",
+    "test": "node tests/verify.mjs"
+  },
+  "keywords": [
+    "aidc",
+    "topology",
+    "network",
+    "roce",
+    "svg",
+    "offline"
+  ],
+  "license": "MIT"
+}
