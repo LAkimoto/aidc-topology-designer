@@ -457,11 +457,13 @@ export function renderTopologySVG(layout, config, summary) {
   `;
 
   // 8. 背景底板与顶部工程标题栏
+  const hasParamStoLinks = layout.busChannels.some((b) => b.subPlane === 'param_sto') ||
+    layout.links.some((l) => l.subPlane === 'param_sto');
   const mainTitleText = fitTextPx(meta.title || '智算数据中心交换机组网拓扑图', width - 470, 20);
   const subTitleText = fitTextPx(meta.subtitle || '五大网络平面架构：核心外网 / 参数面 / 数据面 / 业务面 / 管理面', width - 470, 12);
-  const stripPlanes = ['core', 'param', 'data', 'biz', 'mgmt'];
+  const stripPlanes = ['core', 'param', ...(hasParamStoLinks ? ['param_sto'] : []), 'data', 'biz', 'mgmt'];
   const stripSeg = width / stripPlanes.length;
-  const stripSvg = stripPlanes.map((k, i) => `<rect x="${i * stripSeg}" y="${layout.titleBar.h - 3}" width="${stripSeg + 0.5}" height="3" fill="${pal.planes[k].main}"/>`).join('');
+  const stripSvg = stripPlanes.map((k, i) => `<rect class="topo-title-strip" x="${i * stripSeg}" y="${layout.titleBar.h - 3}" width="${stripSeg + 0.5}" height="3" fill="${pal.planes[k].main}"/>`).join('');
   const titleBar = `
     <rect x="0" y="0" width="${width}" height="${height}" fill="${pal.bg}"/>
     <rect x="0" y="${layout.titleBar.h}" width="${width}" height="${height - layout.titleBar.h - layout.footerBar.h}" fill="url(#aidcGrid)"/>
@@ -481,8 +483,6 @@ export function renderTopologySVG(layout, config, summary) {
 
   // 9. 底部图例与工程摘要栏 (Footer Legend & BOM Summary)
   const fy = layout.footerBar.y;
-  const hasParamStoLinks = layout.busChannels.some((b) => b.subPlane === 'param_sto') ||
-    layout.links.some((l) => l.subPlane === 'param_sto');
   const legendItems = [
     { plane: 'core',  label: '核心与外网链路 (100G/400G)', dashed: false },
     { plane: 'param', label: '参数面计算网 (200G/400G/800G)', dashed: false },

@@ -131,6 +131,10 @@ for (const [key, preset] of presetEntries) {
     if (lastChip.x + lastChip.w > layout.width - 12) {
       throw new Error(`图例胶囊右边界越界 (${key}/${mode}): ${lastChip.x + lastChip.w} > ${layout.width - 12}`);
     }
+    const stripCount = (svg.match(/class="topo-title-strip"/g) || []).length;
+    if (stripCount !== chips.length) {
+      throw new Error(`标题栏色条段数与图例项数不一致 (${key}/${mode}): ${stripCount} vs ${chips.length}`);
+    }
 
     const spineNodes = layout.nodes.filter((n) => n.plane === 'param' && n.roleKey === 'spine');
     if (mode === 'representative' && spineNodes.length === 3) {
