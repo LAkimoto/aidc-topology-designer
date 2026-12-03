@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { PRESET_SCENARIOS, cloneConfig } from '../src/data/presets.js';
-import { SERVER_TEMPLATES, SWITCH_PRESETS, CATEGORY_META } from '../src/data/device-catalog.js';
+import { SERVER_TEMPLATES, SWITCH_PRESETS, CATEGORY_META, CABLE_SPEED_SPECS, getCableSpeedStyle } from '../src/data/device-catalog.js';
 import { validateAndSummarize, autoBalanceSwitches } from '../src/engine/validator.js';
 import { buildTopologyLayout } from '../src/engine/layout-engine.js';
 import { renderTopologySVG } from '../src/render/svg-renderer.js';
@@ -63,16 +63,16 @@ function assertLayoutGeometry(layout, label) {
 }
 
 // =========================================================================
-// [1/6] 校验单文件离线 HTML 内联脚本语法
+// [1/7] 校验单文件离线 HTML 内联脚本语法
 // =========================================================================
 const distHtml = fs.readFileSync('dist/aidc-topology-tool.html', 'utf8');
 const scriptMatch = distHtml.match(/<script>([\s\S]*?)<\/script>/);
 if (!scriptMatch) throw new Error('dist/aidc-topology-tool.html 缺少内联脚本');
 new vm.Script(scriptMatch[1]);
-console.log('✅ [1/6] 单文件离线 HTML 内联 JS 语法校验通过');
+console.log('✅ [1/7] 单文件离线 HTML 内联 JS 语法校验通过');
 
 // =========================================================================
-// [2/6] 校验设备与交换机预设款型库
+// [2/7] 校验设备与交换机预设款型库 + 7 档线缆速率规格映射单测
 // =========================================================================
 const has128x800 = SWITCH_PRESETS.param.some((s) => s.ports === 128 && s.speedGbps === 800);
 const has128x400Param = SWITCH_PRESETS.param.some((s) => s.ports === 128 && s.speedGbps === 400);
@@ -82,10 +82,37 @@ const hasParamStoTpl200 = SERVER_TEMPLATES.some((t) => t.category === 'param_sto
 if (!has128x800 || !has128x400Param || !has128x400Data || !hasParamStoTpl400 || !hasParamStoTpl200 || !CATEGORY_META.param_storage) {
   throw new Error('设备或交换机预设款型库不完整（缺少高密交换机或 param_storage 模板）');
 }
-console.log('✅ [2/6] 设备与交换机预设款型库校验通过');
+
+const speedCases = [
+  [1600, '800G', true,  ''],
+  [800,  '800G', true,  ''],
+  [400,  '400G', false, ''],
+  [200,  '200G', false, ''],
+  [100,  '100G', false, '12,4'],
+  [50,   '25G',  false, '8,3,2,3'],
+  [25,   '25G',  false, '8,3,2,3'],
+  [10,   '10G',  false, '5,3'],
+  [1,    '1G',   false, '2,3'],
+  [0,    '1G',   false, '2,3'],
+  [NaN,  '1G',   false, '2,3']
+];
+for (const theme of ['light', 'dark']) {
+  const tierColors = new Map();
+  for (const [input, expTier, expDouble, expDash] of speedCases) {
+    const st = getCableSpeedStyle(input, theme);
+    if (st.tier !== expTier || st.double !== expDouble || st.dash !== expDash || !st.color) {
+      throw new Error(`线缆速率映射异常 (${theme}/${input}): ${JSON.stringify(st)}`);
+    }
+    tierColors.set(st.tier, st.color);
+  }
+  if (new Set(tierColors.values()).size !== CABLE_SPEED_SPECS.length) {
+    throw new Error(`7 档线缆速率在 ${theme} 主题下存在重复色值`);
+  }
+}
+console.log('✅ [2/7] 设备/交换机预设款型库与 7 档线缆速率映射校验通过');
 
 // =========================================================================
-// [3/6] 6 套预设 × 3 种展示粒度 = 18 种组合：XML 1.0 + clipPath + 零重叠 + 零越界 + Spine 对称
+// [3/7] 6 套预设 × 3 种展示粒度 = 18 种组合：XML 1.0 + clipPath + speedGbps + 视觉不变式 + 零重叠/越界
 // =========================================================================
 const presetEntries = Object.entries(PRESET_SCENARIOS);
 if (presetEntries.length !== 6) {
@@ -103,6 +130,18 @@ for (const [key, preset] of presetEntries) {
 
     assertXmlValid(svg, `${key}/${mode}`);
 
+    // 全量链路与母线均携带正数 speedGbps
+    for (const l of layout.links) {
+      if (!(Number.isFinite(l.speedGbps) && l.speedGbps > 0)) {
+        throw new Error(`链路缺少有效 speedGbps (${key}/${mode}): ${l.id} -> ${l.speedGbps}`);
+      }
+    }
+    for (const b of layout.busChannels) {
+      if (!(Number.isFinite(b.speedGbps) && b.speedGbps > 0)) {
+        throw new Error(`母线缺少有效 speedGbps (${key}/${mode}): ${b.id} -> ${b.speedGbps}`);
+      }
+    }
+
     const clipCount = (svg.match(/<clipPath /g) || []).length;
     if (clipCount !== layout.nodes.length) {
       throw new Error(`clipPath 数量不匹配 (${key}/${mode}): ${clipCount} vs ${layout.nodes.length}`);
@@ -115,11 +154,25 @@ for (const [key, preset] of presetEntries) {
       throw new Error(`泳道标题浮层 z 序异常 (${key}/${mode}): topo-zone-title 未位于 topo-link 之后`);
     }
 
-    // 轻量视觉不变式：图例胶囊间距 ≥ 8px 且右边界不超出画布宽度
+    // 轻量视觉不变式：标题栏平面色条段数 === 活跃平面数（5 或含 param_sto 时 6）
+    const hasParamStoLinks = layout.busChannels.some((b) => b.subPlane === 'param_sto') ||
+      layout.links.some((l) => l.subPlane === 'param_sto');
+    const expectedStripCount = hasParamStoLinks ? 6 : 5;
+    const stripCount = (svg.match(/class="topo-title-strip"/g) || []).length;
+    if (stripCount !== expectedStripCount) {
+      throw new Error(`标题栏色条段数异常 (${key}/${mode}): ${stripCount} vs ${expectedStripCount}`);
+    }
+
+    // 轻量视觉不变式：图例胶囊数量 === 活跃线缆速率档位数，间距 ≥ 8px 且右边界不越界
+    const activeTiers = new Set([
+      ...layout.busChannels.map((b) => getCableSpeedStyle(b.speedGbps).tier),
+      ...layout.links.map((l) => getCableSpeedStyle(l.speedGbps).tier)
+    ]);
+    const expectedChipCount = activeTiers.size > 0 ? activeTiers.size : 5;
     const chips = [...svg.matchAll(/<rect class="topo-legend-chip" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/g)]
       .map((m) => ({ x: Number(m[1]), w: Number(m[2]) }));
-    if (chips.length < 5) {
-      throw new Error(`图例胶囊数量异常 (${key}/${mode}): ${chips.length}`);
+    if (chips.length !== expectedChipCount) {
+      throw new Error(`图例胶囊数量与活跃速率档位数不符 (${key}/${mode}): ${chips.length} vs ${expectedChipCount}`);
     }
     for (let ci = 1; ci < chips.length; ci++) {
       const gap = chips[ci].x - (chips[ci - 1].x + chips[ci - 1].w);
@@ -131,10 +184,6 @@ for (const [key, preset] of presetEntries) {
     if (lastChip.x + lastChip.w > layout.width - 12) {
       throw new Error(`图例胶囊右边界越界 (${key}/${mode}): ${lastChip.x + lastChip.w} > ${layout.width - 12}`);
     }
-    const stripCount = (svg.match(/class="topo-title-strip"/g) || []).length;
-    if (stripCount !== chips.length) {
-      throw new Error(`标题栏色条段数与图例项数不一致 (${key}/${mode}): ${stripCount} vs ${chips.length}`);
-    }
 
     const spineNodes = layout.nodes.filter((n) => n.plane === 'param' && n.roleKey === 'spine');
     if (mode === 'representative' && spineNodes.length === 3) {
@@ -145,7 +194,7 @@ for (const [key, preset] of presetEntries) {
     checked++;
   }
 }
-console.log(`✅ [3/6] 全部 ${checked} 种布局组合（XML 1.0 + clipPath + 零重叠 + 零越界 + Spine 对称）校验通过`);
+console.log(`✅ [3/7] 全部 ${checked} 种布局组合（XML 1.0 + clipPath + speedGbps + 视觉不变式 + 零重叠/越界）校验通过`);
 
 // =========================================================================
 // [4/6] 高性能存储入参专项断言（分池模式 / 混插模式 / 零数据面自动收起）
@@ -266,10 +315,10 @@ console.log(`✅ [3/6] 全部 ${checked} 种布局组合（XML 1.0 + clipPath + 
     throw new Error('全网 data.ports=0 且 autoHideEmptyDataPlane=true 时应自动收起 zone_data');
   }
 }
-console.log('✅ [4/6] 存储入参专项断言（分池 / 混插 / 零数据面自动收起）全部通过');
+console.log('✅ [4/7] 存储入参专项断言（分池 / 混插 / 零数据面自动收起）全部通过');
 
 // =========================================================================
-// [5/6] 智能配平与 Rail 独立校验断言
+// [5/7] 智能配平与 Rail 独立校验断言
 // =========================================================================
 for (const [key, preset] of presetEntries) {
   const cfg = cloneConfig(preset.config);
@@ -319,10 +368,64 @@ for (const [key, preset] of presetEntries) {
     throw new Error(`智能配平后出现异常告警或误报 Rail 整除告警: ${JSON.stringify(after.alerts)}`);
   }
 }
-console.log('✅ [5/6] 一键智能配平算法（全预设零缺口 + Rail 独立校验精确推算）通过');
+console.log('✅ [5/7] 一键智能配平算法（全预设零缺口 + Rail 独立校验精确推算）通过');
 
 // =========================================================================
-// [6/6] 多格式导出完整性校验（Draw.io XML / BOM CSV / JSON）
+// [6/7] 全 7 档线缆规格（含 800G 双实线）同图回归断言（浅色 + 深色双主题）
+// =========================================================================
+const all7Cfg = cloneConfig(PRESET_SCENARIOS.param_sto_1024gpu.config);
+// 800G: GPU 参数面；400G: 入参存储；200G: 数据面 GPU/存储；100G: 业务上联/核心/CPU数据；25G: 业务接入；10G: OOB 上联；1G: BMC
+all7Cfg.servers[0].nics.param.speedGbps = 800;
+all7Cfg.networkDevices.paramPlane.spine.speedGbps = 800;
+all7Cfg.networkDevices.paramPlane.leaf.speedGbps = 800;
+all7Cfg.networkDevices.paramPlane.storageLeaf.speedGbps = 400;
+
+for (const theme of ['light', 'dark']) {
+  const cfg = cloneConfig(all7Cfg);
+  cfg.projectMeta.theme = theme;
+  const sum = validateAndSummarize(cfg);
+  const lay = buildTopologyLayout(cfg, sum);
+  const svg = renderTopologySVG(lay, cfg, sum);
+
+  assertXmlValid(svg, `all7/${theme}`);
+  assertLayoutGeometry(lay, `all7/${theme}`);
+
+  for (const tier of ['800G', '400G', '200G', '100G', '25G', '10G', '1G']) {
+    if (!svg.includes(`data-speed="${tier}"`)) {
+      throw new Error(`全 7 档回归缺少 data-speed="${tier}" (${theme})`);
+    }
+  }
+  if (!svg.includes('stroke-width="4.8"') || !svg.includes('stroke-width="1.6"')) {
+    throw new Error(`全 7 档回归缺少 800G 双实线叠加 (${theme})`);
+  }
+  for (const dash of ['12,4', '8,3,2,3', '5,3', '2,3']) {
+    if (!svg.includes(`stroke-dasharray="${dash}"`)) {
+      throw new Error(`全 7 档回归缺少虚线线型 stroke-dasharray="${dash}" (${theme})`);
+    }
+  }
+  for (const spec of CABLE_SPEED_SPECS) {
+    if (!svg.includes(spec.label)) {
+      throw new Error(`全 7 档回归底部图例缺少标签 "${spec.label}" (${theme})`);
+    }
+  }
+  const chips = [...svg.matchAll(/<rect class="topo-legend-chip" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/g)]
+    .map((m) => ({ x: Number(m[1]), w: Number(m[2]) }));
+  if (chips.length !== 7) {
+    throw new Error(`全 7 档回归图例胶囊数应为 7，实际为 ${chips.length} (${theme})`);
+  }
+  for (let ci = 1; ci < chips.length; ci++) {
+    const gap = chips[ci].x - (chips[ci - 1].x + chips[ci - 1].w);
+    if (gap < 8) throw new Error(`全 7 档图例间距过窄 (${theme}): ${gap}px < 8px`);
+  }
+  const lastChip = chips[chips.length - 1];
+  if (lastChip.x + lastChip.w > lay.width - 12) {
+    throw new Error(`全 7 档图例右边界越界 (${theme}): ${lastChip.x + lastChip.w} > ${lay.width - 12}`);
+  }
+}
+console.log('✅ [6/7] 全 7 档线缆规格（含 800G 双实线，浅/深双主题）同图回归断言通过');
+
+// =========================================================================
+// [7/7] 多格式导出完整性校验（Draw.io XML 速率样式 / BOM CSV / JSON）
 // =========================================================================
 const exportedBlobs = [];
 globalThis.URL.createObjectURL = (blob) => { exportedBlobs.push(blob); return 'blob:test'; };
@@ -332,20 +435,27 @@ globalThis.document = {
   body: { appendChild() {}, removeChild() {} }
 };
 
-const sampleCfg = cloneConfig(PRESET_SCENARIOS.param_sto_1024gpu.config);
-const sampleSummary = validateAndSummarize(sampleCfg);
-const sampleLayout = buildTopologyLayout(sampleCfg, sampleSummary);
-exportDrawioFile(sampleLayout, sampleCfg);
-exportBomCSV(sampleCfg, sampleSummary);
-exportConfigJSON(sampleCfg);
+const sampleSummary = validateAndSummarize(all7Cfg);
+const sampleLayout = buildTopologyLayout(all7Cfg, sampleSummary);
+exportDrawioFile(sampleLayout, all7Cfg);
+exportBomCSV(all7Cfg, sampleSummary);
+exportConfigJSON(all7Cfg);
 
 const drawioXml = await exportedBlobs[0].text();
 const bomCsv = await exportedBlobs[1].text();
 const cfgJson = await exportedBlobs[2].text();
 
-assertXmlValid(drawioXml, 'export-drawio/param_sto_1024gpu');
+assertXmlValid(drawioXml, 'export-drawio/all7');
 if (!drawioXml.includes('Param-Sto-Leaf') || !drawioXml.includes('高性能入参全闪存储集群')) {
   throw new Error('Draw.io 导出缺少 Param-Sto-Leaf 或入参存储节点');
+}
+if (
+  !drawioXml.includes('shape=link;strokeWidth=1.5;') ||
+  !drawioXml.includes('strokeColor=#be123c;') ||
+  !drawioXml.includes('dashPattern=12 4;') ||
+  !drawioXml.includes('dashPattern=8 3 2 3;')
+) {
+  throw new Error('Draw.io 导出缺少 800G 双实线 (shape=link) 或 100G/25G 速率线型样式');
 }
 if (!bomCsv.includes('参数面存储 Leaf') || !bomCsv.includes('高性能存储入参')) {
   throw new Error('BOM CSV 导出缺少「参数面存储 Leaf」设备行或「高性能存储入参」光模块线缆统计行');
@@ -355,5 +465,5 @@ if (!parsedJson.networkDevices?.paramPlane?.storageLeaf) {
   throw new Error('JSON 导出缺少 paramPlane.storageLeaf 字段');
 }
 
-console.log('✅ [6/6] Draw.io XML / BOM CSV / JSON 多格式导出完整性校验通过');
+console.log('✅ [7/7] Draw.io XML（含速率线型样式）/ BOM CSV / JSON 多格式导出完整性校验通过');
 console.log('🎉 全部自动化测试通过！');

@@ -1222,6 +1222,25 @@ const CATEGORY_META = {
   ops_node:      { label: '运维管控节点',      short: '运维集群' }
 };
 
+/**
+ * 7 档线缆速率规格视觉编码字典（颜色 + 虚实线型 + 线宽阶梯，唯一事实来源）
+ */
+const CABLE_SPEED_SPECS = [
+  { tier: '800G', minGbps: 800, label: '800GE 双实线', light: '#be123c', dark: '#fb7185', width: 4.8,  double: true,  dash: '',        drawioWidth: 1.5 },
+  { tier: '400G', minGbps: 400, label: '400GE 粗实线', light: '#1d4ed8', dark: '#38bdf8', width: 2.8,  double: false, dash: '',        drawioWidth: 2.8 },
+  { tier: '200G', minGbps: 200, label: '200GE 中实线', light: '#0d9488', dark: '#2dd4bf', width: 2.3,  double: false, dash: '',        drawioWidth: 2.3 },
+  { tier: '100G', minGbps: 100, label: '100GE 长虚线', light: '#c2410c', dark: '#fb923c', width: 2.0,  double: false, dash: '12,4',    drawioWidth: 2.0 },
+  { tier: '25G',  minGbps: 25,  label: '25GE 点划线',  light: '#7c3aed', dark: '#a78bfa', width: 1.8,  double: false, dash: '8,3,2,3', drawioWidth: 1.8 },
+  { tier: '10G',  minGbps: 10,  label: '10GE 短虚线',  light: '#b45309', dark: '#fbbf24', width: 1.5,  double: false, dash: '5,3',     drawioWidth: 1.5 },
+  { tier: '1G',   minGbps: 0,   label: '1GE 细点线',   light: '#64748b', dark: '#94a3b8', width: 1.25, double: false, dash: '2,3',     drawioWidth: 1.25 }
+];
+function getCableSpeedStyle(speedGbps, theme = 'light') {
+  const s = Number(speedGbps);
+  const valid = Number.isFinite(s) && s > 0 ? s : 1;
+  const spec = CABLE_SPEED_SPECS.find((item) => valid >= item.minGbps) || CABLE_SPEED_SPECS[CABLE_SPEED_SPECS.length - 1];
+  return { ...spec, color: theme === 'dark' ? spec.dark : spec.light };
+}
+
 
 // === data/presets.js ===
 /**
@@ -2761,6 +2780,7 @@ function buildTopologyLayout(config, summary) {
       maxExpanded: 3,
       compactRepresentative: true,
       utilPct: summary.planeStatus.biz.utilPct,
+      uplinkSpeedGbps: Number(net.bizPlane?.leaf?.uplinkSpeed) || 100,
       uplinkLabel: `${net.bizPlane?.leaf?.uplinkPorts || 8}×${net.bizPlane?.leaf?.uplinkSpeed || 100}GE`,
       detail: `下行 ${net.bizPlane?.leaf?.downlinkPorts}×${net.bizPlane?.leaf?.downlinkSpeed}GE，端口利用率 ${summary.planeStatus.biz.utilPct}%`
     });
@@ -2788,6 +2808,7 @@ function buildTopologyLayout(config, summary) {
       });
     }
     if (Number(net.paramPlane?.spine?.count) > 0) {
+      const spineUpSpeed = Number(net.paramPlane.core?.speedGbps) || Number(net.paramPlane.spine.speedGbps) || 400;
       tiers.push({
         roleKey: 'spine',
         title: 'Param-Spine',
@@ -2796,11 +2817,13 @@ function buildTopologyLayout(config, summary) {
         count: net.paramPlane.spine.count,
         maxExpanded: 4,
         compactRepresentative: true,
-        uplinkLabel: `${net.paramPlane.core?.speedGbps || net.paramPlane.spine.speedGbps}GE Clos`,
+        uplinkSpeedGbps: spineUpSpeed,
+        uplinkLabel: `${spineUpSpeed}GE Clos`,
         detail: `${net.paramPlane.spine.ports}×${net.paramPlane.spine.speedGbps}GE 无阻塞核心`
       });
     }
 
+    const calcLeafSpeed = Number(net.paramPlane?.leaf?.speedGbps) || 400;
     const calcLeafSpec = {
       roleKey: 'leaf',
       title: 'Param-Leaf',
@@ -2811,13 +2834,15 @@ function buildTopologyLayout(config, summary) {
       maxExpanded: 4,
       compactRepresentative: hasParamStoLeaf,
       utilPct: hasParamStoLeaf ? summary.planeStatus.param.calcUtilPct : summary.planeStatus.param.utilPct,
-      uplinkLabel: `${net.paramPlane?.leaf?.uplinkPorts || 32}×${net.paramPlane?.leaf?.speedGbps || 400}GE RoCEv2`,
-      detail: `下行 ${net.paramPlane?.leaf?.downlinkPorts}×${net.paramPlane?.leaf?.speedGbps}GE · 收敛比 ${summary.planeStatus.param.ratio}`
+      uplinkSpeedGbps: calcLeafSpeed,
+      uplinkLabel: `${net.paramPlane?.leaf?.uplinkPorts || 32}×${calcLeafSpeed}GE RoCEv2`,
+      detail: `下行 ${net.paramPlane?.leaf?.downlinkPorts}×${calcLeafSpeed}GE · 收敛比 ${summary.planeStatus.param.ratio}`
     };
 
     if (hasParamStoLeaf) {
       const stoCfg = net.paramPlane.storageLeaf;
       const stoCount = Number(stoCfg.count) || 0;
+      const stoLeafSpeed = Number(stoCfg.speedGbps) || calcLeafSpeed;
       const stoLeafSpec = {
         roleKey: 'sto_leaf',
         subPlane: 'param_sto',
@@ -2830,8 +2855,9 @@ function buildTopologyLayout(config, summary) {
         maxExpanded: 2,
         compactRepresentative: true,
         utilPct: summary.planeStatus.param.stoUtilPct,
-        uplinkLabel: `${stoCfg.uplinkPorts || 16}×${stoCfg.speedGbps || 400}GE 入参上联`,
-        detail: `入参存储专池：下行 ${stoCfg.downlinkPorts || 16}×${stoCfg.speedGbps || 400}GE · 利用率 ${summary.planeStatus.param.stoUtilPct}%`
+        uplinkSpeedGbps: stoLeafSpeed,
+        uplinkLabel: `${stoCfg.uplinkPorts || 16}×${stoLeafSpeed}GE 入参上联`,
+        detail: `入参存储专池：下行 ${stoCfg.downlinkPorts || 16}×${stoLeafSpeed}GE · 利用率 ${summary.planeStatus.param.stoUtilPct}%`
       };
       tiers.push({
         dualSubPools: true,
@@ -2875,6 +2901,7 @@ function buildTopologyLayout(config, summary) {
         detail: `${net.dataPlane.spine.ports}×${net.dataPlane.spine.speedGbps}GE 高速存储核心`
       });
     }
+    const dataLeafSpeed = Number(net.dataPlane?.leaf?.speedGbps) || 200;
     tiers.push({
       roleKey: 'leaf',
       title: 'Sto-Leaf',
@@ -2885,8 +2912,9 @@ function buildTopologyLayout(config, summary) {
       maxExpanded: 4,
       compactRepresentative: true,
       utilPct: summary.planeStatus.data.utilPct,
-      uplinkLabel: `${net.dataPlane?.leaf?.uplinkPorts || 16}×${net.dataPlane?.leaf?.speedGbps || 200}GE`,
-      detail: `下行 ${net.dataPlane?.leaf?.downlinkPorts}×${net.dataPlane?.leaf?.speedGbps}GE · 利用率 ${summary.planeStatus.data.utilPct}%`
+      uplinkSpeedGbps: dataLeafSpeed,
+      uplinkLabel: `${net.dataPlane?.leaf?.uplinkPorts || 16}×${dataLeafSpeed}GE`,
+      detail: `下行 ${net.dataPlane?.leaf?.downlinkPorts}×${dataLeafSpeed}GE · 利用率 ${summary.planeStatus.data.utilPct}%`
     });
     planeTierSpecs.data = {
       title: '四、数据面（高速并行存储网）',
@@ -2912,6 +2940,7 @@ function buildTopologyLayout(config, summary) {
         detail: `${net.mgmtPlane.agg.downlinkPorts}×${net.mgmtPlane.agg.downlinkSpeed}GE 汇聚`
       });
     }
+    const mgmtLeafUpSpeed = Number(net.mgmtPlane?.leaf?.uplinkSpeed) || 10;
     tiers.push({
       roleKey: 'leaf',
       title: 'OOB-ToR',
@@ -2921,7 +2950,8 @@ function buildTopologyLayout(config, summary) {
       maxExpanded: 2,
       compactRepresentative: true,
       utilPct: summary.planeStatus.mgmt.utilPct,
-      uplinkLabel: `${net.mgmtPlane?.leaf?.uplinkPorts || 4}×${net.mgmtPlane?.leaf?.uplinkSpeed || 10}GE`,
+      uplinkSpeedGbps: mgmtLeafUpSpeed,
+      uplinkLabel: `${net.mgmtPlane?.leaf?.uplinkPorts || 4}×${mgmtLeafUpSpeed}GE`,
       detail: `含服务器 BMC(${summary.planeStatus.mgmt.srvBmcPorts}) + 网元 Mgmt(${summary.planeStatus.mgmt.netMgmtPorts})`
     });
     planeTierSpecs.mgmt = {
@@ -3136,16 +3166,19 @@ function buildTopologyLayout(config, summary) {
     for (let i = 0; i < positionedChain.length - 1; i++) {
       const a = positionedChain[i];
       const b = positionedChain[i + 1];
+      const coreLinkSpeed = b.bypass
+        ? (Number(wan.coreSwitches?.downlinkSpeed) || 100)
+        : (Number(wan.routers?.uplinkSpeed) || Number(wan.coreSwitches?.downlinkSpeed) || 100);
       links.push({
         id: `link_core_${i}`,
         plane: 'core',
+        speedGbps: coreLinkSpeed,
         fromId: a.id,
         toId: b.id,
         path: `M ${a.x + a.w} ${a.y + a.h / 2} L ${b.x} ${b.y + b.h / 2}`,
-        label: b.bypass ? '旁挂 2×100GE' : `${wan.routers?.uplinkSpeed || 100}GE`,
+        label: b.bypass ? `旁挂 2×${coreLinkSpeed}GE` : `${coreLinkSpeed}GE`,
         labelX: (a.x + a.w + b.x) / 2,
-        labelY: a.y + a.h / 2 - 8,
-        doubleLine: true
+        labelY: a.y + a.h / 2 - 8
       });
     }
 
@@ -3191,6 +3224,7 @@ function buildTopologyLayout(config, summary) {
           stacked: item.kind === 'stacked',
           railLabel: item.railLabel,
           utilPct: tierSpec.utilPct,
+          uplinkSpeedGbps: tierSpec.uplinkSpeedGbps,
           x: item.x,
           y: item.y,
           w: item.w,
@@ -3339,10 +3373,12 @@ function buildTopologyLayout(config, summary) {
         const allX = [...upper, ...lower].map((n) => n.x + n.w / 2);
         const minX = Math.min(...allX);
         const maxX = Math.max(...allX);
+        const busSpeed = Math.max(...lower.map((n) => Number(n.uplinkSpeedGbps) || 1), 1);
 
         links.push({
           id: `link_bus_${planeKey}_${t}`,
           plane: planeKey,
+          speedGbps: busSpeed,
           fromId: upper[0].id,
           toId: lower[0].id,
           relatedIds: [...upper.map((n) => n.id), ...lower.map((n) => n.id)],
@@ -3357,6 +3393,7 @@ function buildTopologyLayout(config, summary) {
           links.push({
             id: `link_bus_u_${planeKey}_${t}_${i}`,
             plane: planeKey,
+            speedGbps: busSpeed,
             fromId: u.id,
             toId: lower[0].id,
             relatedIds: [u.id, ...lower.map((n) => n.id)],
@@ -3369,6 +3406,7 @@ function buildTopologyLayout(config, summary) {
             id: `link_bus_l_${planeKey}_${t}_${i}`,
             plane: planeKey,
             subPlane: l.subPlane || undefined,
+            speedGbps: Number(l.uplinkSpeedGbps) || busSpeed,
             fromId: upper[0].id,
             toId: l.id,
             relatedIds: [l.id, ...upper.map((n) => n.id)],
@@ -3399,13 +3437,13 @@ function buildTopologyLayout(config, summary) {
               id: `link_clos_${planeKey}_${t}_${ui}_${li}`,
               plane: planeKey,
               subPlane: l.subPlane || undefined,
+              speedGbps: Number(l.uplinkSpeedGbps) || 1,
               fromId: u.id,
               toId: l.id,
               path: `M ${x1} ${y1} L ${x2} ${y2}`,
               label: lbl,
               labelX: (x1 + x2) / 2,
-              labelY: (y1 + y2) / 2 - 5,
-              dashed: planeKey === 'mgmt'
+              labelY: (y1 + y2) / 2 - 5
             });
           });
         });
@@ -3457,16 +3495,20 @@ function buildTopologyLayout(config, summary) {
     const northBusY = midY - 12;
 
     if (planeTopAnchors.biz.length > 0) {
+      const bizUpSpeed = (net.bizPlane?.agg?.enabled && Number(net.bizPlane.agg.count) > 0)
+        ? (Number(net.bizPlane.agg.speedGbps) || 100)
+        : (Number(net.bizPlane?.leaf?.uplinkSpeed) || 100);
       planeTopAnchors.biz.forEach((bNode, i) => {
         const bx = bNode.x + bNode.w / 2;
         const startX = coreMidX - 36 + i * 14;
         links.push({
           id: `link_core_to_biz_${i}`,
           plane: 'core',
+          speedGbps: bizUpSpeed,
           fromId: coreSw.id,
           toId: bNode.id,
           path: `M ${startX} ${coreBottomY} L ${startX} ${northBusY - 4} L ${bx} ${northBusY - 4} L ${bx} ${bNode.y}`,
-          label: i === 0 ? `${net.bizPlane?.agg?.enabled ? (net.bizPlane.agg.speedGbps || 100) : (net.bizPlane?.leaf?.uplinkSpeed || 100)}GE 业务上联` : '',
+          label: i === 0 ? `${bizUpSpeed}GE 业务上联` : '',
           labelX: (startX + bx) / 2,
           labelY: northBusY - 10
         });
@@ -3474,17 +3516,20 @@ function buildTopologyLayout(config, summary) {
     }
 
     if (planeTopAnchors.mgmt.length > 0) {
+      const mgmtUpSpeed = (net.mgmtPlane?.agg?.enabled && Number(net.mgmtPlane.agg.count) > 0)
+        ? (Number(net.mgmtPlane.agg.uplinkSpeed) || Number(net.mgmtPlane.agg.downlinkSpeed) || 25)
+        : (Number(net.mgmtPlane?.leaf?.uplinkSpeed) || 10);
       planeTopAnchors.mgmt.forEach((mNode, i) => {
         const mxPos = mNode.x + mNode.w / 2;
         const startX = coreMidX + 36 + i * 12;
         links.push({
           id: `link_core_to_mgmt_${i}`,
           plane: 'mgmt',
+          speedGbps: mgmtUpSpeed,
           fromId: coreSw.id,
           toId: mNode.id,
-          dashed: true,
           path: `M ${startX} ${coreBottomY} L ${startX} ${northBusY + 3} L ${mxPos} ${northBusY + 3} L ${mxPos} ${mNode.y}`,
-          label: i === 0 ? '管理上联 (带外/运维)' : '',
+          label: i === 0 ? `${mgmtUpSpeed}GE 管理上联` : '',
           labelX: (startX + mxPos) / 2,
           labelY: northBusY - 2
         });
@@ -3608,14 +3653,25 @@ function buildTopologyLayout(config, summary) {
     const subPlane = isParamStoLane ? 'param_sto' : undefined;
 
     const leafXs = leafList.map((n) => n.x + n.w / 2);
-    const srvAnchors = targetServers.map((sn) => ({
-      node: sn,
-      x: sn.x + sn.w * nicAnchorRatios[nicKey],
-      y: sn.y,
-      ports: Number(sn.nics?.[nicKey]?.ports || 0),
-      speed: Number(sn.nics?.[nicKey]?.speedGbps || (nicKey === 'mgmt' ? 1 : 0))
-    }));
+    const isConvergedBiz = planeKey === 'biz' && policy.storagePlaneMode === 'converged';
+    const srvAnchors = targetServers.map((sn) => {
+      const rawPorts = Number(sn.nics?.[nicKey]?.ports || 0);
+      const ports = isConvergedBiz ? (rawPorts + Number(sn.nics?.data?.ports || 0)) : rawPorts;
+      const speed = nicKey === 'mgmt'
+        ? 1
+        : isConvergedBiz
+          ? (Number(sn.nics?.biz?.speedGbps || sn.nics?.data?.speedGbps) || 25)
+          : (Number(sn.nics?.[nicKey]?.speedGbps) || 1);
+      return {
+        node: sn,
+        x: sn.x + sn.w * nicAnchorRatios[nicKey],
+        y: sn.y,
+        ports,
+        speed
+      };
+    });
 
+    const laneSpeed = Math.max(...srvAnchors.map((a) => a.speed), 1);
     const allXs = [...leafXs, ...srvAnchors.map((a) => a.x)];
     const minX = Math.min(...allXs);
     const maxX = Math.max(...allXs);
@@ -3625,10 +3681,10 @@ function buildTopologyLayout(config, summary) {
       id: `bus_${planeKey}`,
       plane: basePlane,
       subPlane,
+      speedGbps: laneSpeed,
       x1: minX,
       x2: maxX,
       y: laneY,
-      dashed: planeKey === 'mgmt',
       relatedIds
     });
 
@@ -3638,10 +3694,10 @@ function buildTopologyLayout(config, summary) {
         id: `link_leaf_bus_${planeKey}_${idx}`,
         plane: basePlane,
         subPlane,
+        speedGbps: laneSpeed,
         fromId: leaf.id,
         toId: targetServers[0].id,
         relatedIds: [leaf.id, ...targetServers.map((n) => n.id)],
-        dashed: planeKey === 'mgmt',
         path: `M ${lx} ${leaf.y + leaf.h} L ${lx} ${laneY}`
       });
     });
@@ -3656,10 +3712,10 @@ function buildTopologyLayout(config, summary) {
         id: `link_bus_srv_${planeKey}_${idx}`,
         plane: basePlane,
         subPlane,
+        speedGbps: sa.speed,
         fromId: leafList[0].id,
         toId: sa.node.id,
         relatedIds: [...leafList.map((n) => n.id), sa.node.id],
-        dashed: planeKey === 'mgmt',
         path: `M ${sa.x} ${laneY} L ${sa.x} ${sa.y}`,
         label: portLabel,
         labelX: sa.x + 4,
@@ -3998,16 +4054,22 @@ function renderTopologySVG(layout, config, summary) {
     `;
   }).join('');
 
-  // 2. 正交总线通道 (Bus Channels)
+  // 2. 正交总线通道 (Bus Channels，按线缆速率规格着色与线型编码)
+  const theme = meta.theme || 'light';
   const busSvg = layout.busChannels.map((b) => {
-    const p = pal.planes[b.subPlane || b.plane] || pal.planes.mgmt;
-    const strokeW = b.plane === 'param' ? 2.8 : b.plane === 'mgmt' ? 1.5 : 2.2;
-    const dash = b.dashed ? 'stroke-dasharray="5,4"' : '';
+    const st = getCableSpeedStyle(b.speedGbps, theme);
+    const dash = st.dash ? `stroke-dasharray="${st.dash}"` : '';
     const rel = (b.relatedIds || []).join(',');
+    const casing = st.dash ? '' : `<line x1="${b.x1}" y1="${b.y}" x2="${b.x2}" y2="${b.y}" stroke="${pal.bg}" stroke-width="${st.width + 2.4}" stroke-linecap="round" opacity="0.85"/>`;
+    const body = st.double
+      ? `<line x1="${b.x1}" y1="${b.y}" x2="${b.x2}" y2="${b.y}" stroke="${st.color}" stroke-width="${st.width}" stroke-linecap="round"/>
+         <line x1="${b.x1}" y1="${b.y}" x2="${b.x2}" y2="${b.y}" stroke="${pal.bg}" stroke-width="1.6" stroke-linecap="round"/>`
+      : `<line x1="${b.x1}" y1="${b.y}" x2="${b.x2}" y2="${b.y}" stroke="${st.color}" stroke-width="${st.width}" ${dash} stroke-linecap="round"/>`;
     return `
-      <line class="topo-link" data-related="${esc(rel)}" data-plane="${b.plane}"
-            x1="${b.x1}" y1="${b.y}" x2="${b.x2}" y2="${b.y}"
-            stroke="${p.main}" stroke-width="${strokeW}" ${dash} stroke-linecap="round"/>
+      <g class="topo-link" data-related="${esc(rel)}" data-plane="${b.plane}" data-speed="${st.tier}">
+        ${casing}
+        ${body}
+      </g>
     `;
   }).join('');
 
@@ -4024,11 +4086,11 @@ function renderTopologySVG(layout, config, summary) {
     `;
   }).join('');
 
-  // 3. 连线层 (Links)
+  // 3. 连线层 (Links，按线缆速率规格 7 档双重编码：颜色 + 虚实 + 线宽)
   const linksSvg = layout.links.map((l) => {
-    const p = pal.planes[l.subPlane || l.plane] || pal.planes.mgmt;
-    const strokeW = l.thick ? 3 : l.plane === 'param' ? 2.1 : l.plane === 'mgmt' ? 1.25 : 1.75;
-    const dash = l.dashed ? 'stroke-dasharray="4,3"' : '';
+    const st = getCableSpeedStyle(l.speedGbps, theme);
+    const strokeW = st.double ? st.width : (l.thick ? st.width + 0.6 : st.width);
+    const dash = st.dash ? `stroke-dasharray="${st.dash}"` : '';
     const rel = (l.relatedIds || [l.fromId, l.toId]).join(',');
     let labelSvg = '';
     if (showLabels && l.label) {
@@ -4036,15 +4098,19 @@ function renderTopologySVG(layout, config, summary) {
       const tw = Math.ceil(measureTextPx(l.label, 10) + 10);
       const rx = l.alignLeft ? l.labelX - 3 : l.labelX - tw / 2;
       labelSvg = `
-        <rect x="${rx}" y="${l.labelY - 10.5}" width="${tw}" height="15" rx="7.5" fill="${pal.labelBg}" stroke="${p.border}" stroke-width="0.8" opacity="0.96"/>
-        <text x="${l.labelX}" y="${l.labelY}" text-anchor="${textAnchor}" fill="${p.main}" font-size="10" font-weight="600" font-family="${FONT_STACK}">${esc(l.label)}</text>
+        <rect x="${rx}" y="${l.labelY - 10.5}" width="${tw}" height="15" rx="7.5" fill="${pal.labelBg}" stroke="${st.color}" stroke-opacity="0.45" stroke-width="0.8" opacity="0.96"/>
+        <text x="${l.labelX}" y="${l.labelY}" text-anchor="${textAnchor}" fill="${st.color}" font-size="10" font-weight="600" font-family="${FONT_STACK}">${esc(l.label)}</text>
       `;
     }
-    const casing = l.dashed ? '' : `<path d="${l.path}" fill="none" stroke="${pal.bg}" stroke-width="${strokeW + 2.6}" stroke-linejoin="round" stroke-linecap="round" opacity="0.85"/>`;
+    const casing = st.dash ? '' : `<path d="${l.path}" fill="none" stroke="${pal.bg}" stroke-width="${strokeW + 2.4}" stroke-linejoin="round" stroke-linecap="round" opacity="0.85"/>`;
+    const body = st.double
+      ? `<path d="${l.path}" fill="none" stroke="${st.color}" stroke-width="${st.width}" stroke-linejoin="round" stroke-linecap="round"/>
+         <path d="${l.path}" fill="none" stroke="${pal.bg}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>`
+      : `<path d="${l.path}" fill="none" stroke="${st.color}" stroke-width="${strokeW}" ${dash} stroke-opacity="${st.dash ? 0.88 : 0.92}" stroke-linejoin="round" stroke-linecap="round"/>`;
     return `
-      <g class="topo-link" data-related="${esc(rel)}" data-plane="${l.plane}">
+      <g class="topo-link" data-related="${esc(rel)}" data-plane="${l.plane}" data-speed="${st.tier}">
         ${casing}
-        <path d="${l.path}" fill="none" stroke="${p.main}" stroke-width="${strokeW}" ${dash} stroke-opacity="${l.dashed ? 0.8 : 0.9}" stroke-linejoin="round" stroke-linecap="round"/>
+        ${body}
         ${labelSvg}
       </g>
     `;
@@ -4257,27 +4323,28 @@ function renderTopologySVG(layout, config, summary) {
     </g>
   `;
 
-  // 9. 底部图例与工程摘要栏 (Footer Legend & BOM Summary)
+  // 9. 底部动态线缆速率规格图例与工程摘要栏 (Footer Legend & BOM Summary)
   const fy = layout.footerBar.y;
-  const legendItems = [
-    { plane: 'core',  label: '核心与外网链路 (100G/400G)', dashed: false },
-    { plane: 'param', label: '参数面计算网 (200G/400G/800G)', dashed: false },
-    ...(hasParamStoLinks ? [{ plane: 'param_sto', label: '入参存储直通链路 (200G/400G RDMA)', dashed: false }] : []),
-    { plane: 'data',  label: '数据面存储网 (100G/200G/400G)', dashed: false },
-    { plane: 'biz',   label: '业务面接入网 (25G/100G M-LAG)', dashed: false },
-    { plane: 'mgmt',  label: '管理面带外 OOB (1GE BMC)', dashed: true }
-  ];
+  const activeSpeedTiers = new Set();
+  layout.busChannels.forEach((b) => activeSpeedTiers.add(getCableSpeedStyle(b.speedGbps, theme).tier));
+  layout.links.forEach((l) => activeSpeedTiers.add(getCableSpeedStyle(l.speedGbps, theme).tier));
+  const fallbackTiers = new Set(['400G', '200G', '100G', '25G', '1G']);
+  const legendSpecs = CABLE_SPEED_SPECS.filter((sp) => (activeSpeedTiers.size > 0 ? activeSpeedTiers : fallbackTiers).has(sp.tier));
 
   let lx = 28;
-  const legendSvg = legendItems.map((item) => {
-    const p = pal.planes[item.plane];
-    const itemW = Math.ceil(measureTextPx(item.label, 10.5) + 42);
+  const legendSvg = legendSpecs.map((spec) => {
+    const color = theme === 'dark' ? spec.dark : spec.light;
+    const chipW = Math.ceil(measureTextPx(spec.label, 10.5) + 58);
+    const sampleLine = spec.double
+      ? `<line x1="${lx + 10}" y1="${fy + 25}" x2="${lx + 44}" y2="${fy + 25}" stroke="${color}" stroke-width="${spec.width}" stroke-linecap="round"/>
+         <line x1="${lx + 10}" y1="${fy + 25}" x2="${lx + 44}" y2="${fy + 25}" stroke="${pal.cardBg}" stroke-width="1.6" stroke-linecap="round"/>`
+      : `<line x1="${lx + 10}" y1="${fy + 25}" x2="${lx + 44}" y2="${fy + 25}" stroke="${color}" stroke-width="${spec.width}" stroke-linecap="round" ${spec.dash ? `stroke-dasharray="${spec.dash}"` : ''}/>`;
     const html = `
-      <rect class="topo-legend-chip" x="${lx - 8}" y="${fy + 13}" width="${itemW - 10}" height="24" rx="12" fill="${p.bg}" stroke="${p.border}" stroke-width="0.8"/>
-      <line x1="${lx + 2}" y1="${fy + 25}" x2="${lx + 22}" y2="${fy + 25}" stroke="${p.main}" stroke-width="${item.dashed ? 1.6 : 2.8}" stroke-linecap="round" ${item.dashed ? 'stroke-dasharray="4,3"' : ''}/>
-      <text x="${lx + 28}" y="${fy + 29}" fill="${pal.text}" font-size="10.5" font-weight="600" font-family="${FONT_STACK}">${esc(item.label)}</text>
+      <rect class="topo-legend-chip" x="${lx}" y="${fy + 13}" width="${chipW}" height="24" rx="12" fill="${pal.cardBg}" stroke="${color}" stroke-opacity="0.45" stroke-width="0.9"/>
+      ${sampleLine}
+      <text x="${lx + 50}" y="${fy + 29}" fill="${pal.text}" font-size="10.5" font-weight="600" font-family="${FONT_STACK}">${esc(spec.label)}</text>
     `;
-    lx += itemW + 4;
+    lx += chipW + 10;
     return html;
   }).join('');
 
@@ -4651,23 +4718,24 @@ function exportDrawioFile(layout, config) {
       </mxCell>`);
   }
 
-  // 3. 导出设备间逻辑连线（按 subPlane || plane 去重 from->to）
+  // 3. 导出设备间逻辑连线（按线缆速率规格着色与线型映射，按 plane+tier 去重）
   const edgeSet = new Set();
   for (const l of layout.links) {
     if (!l.fromId || !l.toId) continue;
     const src = nodeCellMap.get(l.fromId);
     const tgt = nodeCellMap.get(l.toId);
     if (!src || !tgt || src === tgt) continue;
-    const styleKey = l.subPlane || l.plane;
-    const key = `${src}->${tgt}_${styleKey}`;
+    const st = getCableSpeedStyle(l.speedGbps, 'light');
+    const key = `${src}->${tgt}_${l.subPlane || l.plane}_${st.tier}`;
     if (edgeSet.has(key)) continue;
     edgeSet.add(key);
 
-    const st = PLANE_STYLES[styleKey] || PLANE_STYLES.mgmt;
     const id = `e_${cellId++}`;
-    const dashed = l.dashed ? 'dashed=1;' : '';
+    const lineStyle = st.double
+      ? `shape=link;strokeWidth=${st.drawioWidth};`
+      : `strokeWidth=${st.drawioWidth};${st.dash ? `dashed=1;dashPattern=${st.dash.replace(/,/g, ' ')};` : ''}`;
     cells.push(`
-      <mxCell id="${id}" value="${xmlEsc(l.label || '')}" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=${st.edge};strokeWidth=${l.plane === 'param' ? 2 : 1.5};${dashed}endArrow=none;fontSize=10;" edge="1" parent="1" source="${src}" target="${tgt}">
+      <mxCell id="${id}" value="${xmlEsc(l.label || '')}" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=${st.color};${lineStyle}endArrow=none;fontSize=10;" edge="1" parent="1" source="${src}" target="${tgt}">
         <mxGeometry relative="1" as="geometry"/>
       </mxCell>`);
   }

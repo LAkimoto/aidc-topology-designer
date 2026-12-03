@@ -5,6 +5,7 @@
  *   确保在 Windows/macOS/Linux 任意字体下，文字 100% 不超出卡片或泳道边界。
  */
 
+import { CABLE_SPEED_SPECS, getCableSpeedStyle } from '../data/device-catalog.js';
 import { renderDeviceIcon } from './svg-icons.js';
 
 export function getThemePalette(theme) {
@@ -222,16 +223,22 @@ export function renderTopologySVG(layout, config, summary) {
     `;
   }).join('');
 
-  // 2. 正交总线通道 (Bus Channels)
+  // 2. 正交总线通道 (Bus Channels，按线缆速率规格着色与线型编码)
+  const theme = meta.theme || 'light';
   const busSvg = layout.busChannels.map((b) => {
-    const p = pal.planes[b.subPlane || b.plane] || pal.planes.mgmt;
-    const strokeW = b.plane === 'param' ? 2.8 : b.plane === 'mgmt' ? 1.5 : 2.2;
-    const dash = b.dashed ? 'stroke-dasharray="5,4"' : '';
+    const st = getCableSpeedStyle(b.speedGbps, theme);
+    const dash = st.dash ? `stroke-dasharray="${st.dash}"` : '';
     const rel = (b.relatedIds || []).join(',');
+    const casing = st.dash ? '' : `<line x1="${b.x1}" y1="${b.y}" x2="${b.x2}" y2="${b.y}" stroke="${pal.bg}" stroke-width="${st.width + 2.4}" stroke-linecap="round" opacity="0.85"/>`;
+    const body = st.double
+      ? `<line x1="${b.x1}" y1="${b.y}" x2="${b.x2}" y2="${b.y}" stroke="${st.color}" stroke-width="${st.width}" stroke-linecap="round"/>
+         <line x1="${b.x1}" y1="${b.y}" x2="${b.x2}" y2="${b.y}" stroke="${pal.bg}" stroke-width="1.6" stroke-linecap="round"/>`
+      : `<line x1="${b.x1}" y1="${b.y}" x2="${b.x2}" y2="${b.y}" stroke="${st.color}" stroke-width="${st.width}" ${dash} stroke-linecap="round"/>`;
     return `
-      <line class="topo-link" data-related="${esc(rel)}" data-plane="${b.plane}"
-            x1="${b.x1}" y1="${b.y}" x2="${b.x2}" y2="${b.y}"
-            stroke="${p.main}" stroke-width="${strokeW}" ${dash} stroke-linecap="round"/>
+      <g class="topo-link" data-related="${esc(rel)}" data-plane="${b.plane}" data-speed="${st.tier}">
+        ${casing}
+        ${body}
+      </g>
     `;
   }).join('');
 
@@ -248,11 +255,11 @@ export function renderTopologySVG(layout, config, summary) {
     `;
   }).join('');
 
-  // 3. 连线层 (Links)
+  // 3. 连线层 (Links，按线缆速率规格 7 档双重编码：颜色 + 虚实 + 线宽)
   const linksSvg = layout.links.map((l) => {
-    const p = pal.planes[l.subPlane || l.plane] || pal.planes.mgmt;
-    const strokeW = l.thick ? 3 : l.plane === 'param' ? 2.1 : l.plane === 'mgmt' ? 1.25 : 1.75;
-    const dash = l.dashed ? 'stroke-dasharray="4,3"' : '';
+    const st = getCableSpeedStyle(l.speedGbps, theme);
+    const strokeW = st.double ? st.width : (l.thick ? st.width + 0.6 : st.width);
+    const dash = st.dash ? `stroke-dasharray="${st.dash}"` : '';
     const rel = (l.relatedIds || [l.fromId, l.toId]).join(',');
     let labelSvg = '';
     if (showLabels && l.label) {
@@ -260,15 +267,19 @@ export function renderTopologySVG(layout, config, summary) {
       const tw = Math.ceil(measureTextPx(l.label, 10) + 10);
       const rx = l.alignLeft ? l.labelX - 3 : l.labelX - tw / 2;
       labelSvg = `
-        <rect x="${rx}" y="${l.labelY - 10.5}" width="${tw}" height="15" rx="7.5" fill="${pal.labelBg}" stroke="${p.border}" stroke-width="0.8" opacity="0.96"/>
-        <text x="${l.labelX}" y="${l.labelY}" text-anchor="${textAnchor}" fill="${p.main}" font-size="10" font-weight="600" font-family="${FONT_STACK}">${esc(l.label)}</text>
+        <rect x="${rx}" y="${l.labelY - 10.5}" width="${tw}" height="15" rx="7.5" fill="${pal.labelBg}" stroke="${st.color}" stroke-opacity="0.45" stroke-width="0.8" opacity="0.96"/>
+        <text x="${l.labelX}" y="${l.labelY}" text-anchor="${textAnchor}" fill="${st.color}" font-size="10" font-weight="600" font-family="${FONT_STACK}">${esc(l.label)}</text>
       `;
     }
-    const casing = l.dashed ? '' : `<path d="${l.path}" fill="none" stroke="${pal.bg}" stroke-width="${strokeW + 2.6}" stroke-linejoin="round" stroke-linecap="round" opacity="0.85"/>`;
+    const casing = st.dash ? '' : `<path d="${l.path}" fill="none" stroke="${pal.bg}" stroke-width="${strokeW + 2.4}" stroke-linejoin="round" stroke-linecap="round" opacity="0.85"/>`;
+    const body = st.double
+      ? `<path d="${l.path}" fill="none" stroke="${st.color}" stroke-width="${st.width}" stroke-linejoin="round" stroke-linecap="round"/>
+         <path d="${l.path}" fill="none" stroke="${pal.bg}" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>`
+      : `<path d="${l.path}" fill="none" stroke="${st.color}" stroke-width="${strokeW}" ${dash} stroke-opacity="${st.dash ? 0.88 : 0.92}" stroke-linejoin="round" stroke-linecap="round"/>`;
     return `
-      <g class="topo-link" data-related="${esc(rel)}" data-plane="${l.plane}">
+      <g class="topo-link" data-related="${esc(rel)}" data-plane="${l.plane}" data-speed="${st.tier}">
         ${casing}
-        <path d="${l.path}" fill="none" stroke="${p.main}" stroke-width="${strokeW}" ${dash} stroke-opacity="${l.dashed ? 0.8 : 0.9}" stroke-linejoin="round" stroke-linecap="round"/>
+        ${body}
         ${labelSvg}
       </g>
     `;
@@ -481,27 +492,28 @@ export function renderTopologySVG(layout, config, summary) {
     </g>
   `;
 
-  // 9. 底部图例与工程摘要栏 (Footer Legend & BOM Summary)
+  // 9. 底部动态线缆速率规格图例与工程摘要栏 (Footer Legend & BOM Summary)
   const fy = layout.footerBar.y;
-  const legendItems = [
-    { plane: 'core',  label: '核心与外网链路 (100G/400G)', dashed: false },
-    { plane: 'param', label: '参数面计算网 (200G/400G/800G)', dashed: false },
-    ...(hasParamStoLinks ? [{ plane: 'param_sto', label: '入参存储直通链路 (200G/400G RDMA)', dashed: false }] : []),
-    { plane: 'data',  label: '数据面存储网 (100G/200G/400G)', dashed: false },
-    { plane: 'biz',   label: '业务面接入网 (25G/100G M-LAG)', dashed: false },
-    { plane: 'mgmt',  label: '管理面带外 OOB (1GE BMC)', dashed: true }
-  ];
+  const activeSpeedTiers = new Set();
+  layout.busChannels.forEach((b) => activeSpeedTiers.add(getCableSpeedStyle(b.speedGbps, theme).tier));
+  layout.links.forEach((l) => activeSpeedTiers.add(getCableSpeedStyle(l.speedGbps, theme).tier));
+  const fallbackTiers = new Set(['400G', '200G', '100G', '25G', '1G']);
+  const legendSpecs = CABLE_SPEED_SPECS.filter((sp) => (activeSpeedTiers.size > 0 ? activeSpeedTiers : fallbackTiers).has(sp.tier));
 
   let lx = 28;
-  const legendSvg = legendItems.map((item) => {
-    const p = pal.planes[item.plane];
-    const itemW = Math.ceil(measureTextPx(item.label, 10.5) + 42);
+  const legendSvg = legendSpecs.map((spec) => {
+    const color = theme === 'dark' ? spec.dark : spec.light;
+    const chipW = Math.ceil(measureTextPx(spec.label, 10.5) + 58);
+    const sampleLine = spec.double
+      ? `<line x1="${lx + 10}" y1="${fy + 25}" x2="${lx + 44}" y2="${fy + 25}" stroke="${color}" stroke-width="${spec.width}" stroke-linecap="round"/>
+         <line x1="${lx + 10}" y1="${fy + 25}" x2="${lx + 44}" y2="${fy + 25}" stroke="${pal.cardBg}" stroke-width="1.6" stroke-linecap="round"/>`
+      : `<line x1="${lx + 10}" y1="${fy + 25}" x2="${lx + 44}" y2="${fy + 25}" stroke="${color}" stroke-width="${spec.width}" stroke-linecap="round" ${spec.dash ? `stroke-dasharray="${spec.dash}"` : ''}/>`;
     const html = `
-      <rect class="topo-legend-chip" x="${lx - 8}" y="${fy + 13}" width="${itemW - 10}" height="24" rx="12" fill="${p.bg}" stroke="${p.border}" stroke-width="0.8"/>
-      <line x1="${lx + 2}" y1="${fy + 25}" x2="${lx + 22}" y2="${fy + 25}" stroke="${p.main}" stroke-width="${item.dashed ? 1.6 : 2.8}" stroke-linecap="round" ${item.dashed ? 'stroke-dasharray="4,3"' : ''}/>
-      <text x="${lx + 28}" y="${fy + 29}" fill="${pal.text}" font-size="10.5" font-weight="600" font-family="${FONT_STACK}">${esc(item.label)}</text>
+      <rect class="topo-legend-chip" x="${lx}" y="${fy + 13}" width="${chipW}" height="24" rx="12" fill="${pal.cardBg}" stroke="${color}" stroke-opacity="0.45" stroke-width="0.9"/>
+      ${sampleLine}
+      <text x="${lx + 50}" y="${fy + 29}" fill="${pal.text}" font-size="10.5" font-weight="600" font-family="${FONT_STACK}">${esc(spec.label)}</text>
     `;
-    lx += itemW + 4;
+    lx += chipW + 10;
     return html;
   }).join('');
 
