@@ -22,15 +22,15 @@
 
 ### 2.1 五大逻辑域与网络平面定义
 
-为兼顾架构完整性与画面可读性，系统将智算中心网络划分为 **1 个北向核心出口域 + 4 个并行网络平面 + 1 个南向资源池域**：
+为兼顾架构完整性与画面可读性，系统将智算中心网络划分为 **1 个北向核心出口域 + 4 个并行网络平面 + 1 个南向资源池域**，并原生支持 **「高性能存储直入参数面（存储入参，如 GPUDirect Storage / 3FS / NVMe 全闪训推热缓存池）」**：
 
 | 架构域 / 平面 | 核心职责 | 典型协议与速率 | 拓扑结构特征 | 架构与显示优化策略 |
 | :--- | :--- | :--- | :--- | :--- |
 | **1. 核心汇聚与外网出口区** | 承接业务面与管理面上联，提供南北向流量汇聚、安全防护及外网/云专线互联 | BGP / OSPF / VRRP / M-LAG；40G / 100G / 400G | 外网/专线 -> 出口路由器 -> 防火墙/LB -> 核心交换机（堆叠/M-LAG） | 置于画布**最北向（顶部居中）**，作为全网南北向流量的统一锚点，与业务汇聚/管理汇聚清晰对接 |
-| **2. 参数面（计算网）** | 承载 GPU 节点间 All-Reduce / All-to-All 集合通信，要求超低时延、零丢包 | RoCEv2（PFC+ECN）或 InfiniBand；200G / 400G / 800G | 二层 Spine-Leaf 或三层 Core-Spine-Leaf；支持 **Rail-Optimized（轨优化）** | 作为智算中心核心视觉区高亮展示；支持按 **Pod / SU（可扩展单元）** 与 **Rail（轨，如 8 轨对应 8 张网卡）** 分组绘制，直观标出收敛比 |
-| **3. 数据面（存储网）** | 承载训练数据集高速读写、Checkpoint 落盘及分布式并行存储通信 | RoCEv2 / TCP；100G / 200G / 400G | Storage Spine - Storage Leaf 二层无阻塞或低收敛比 Clos 架构 | 独立平面展示，南向同时连接 **GPU 服务器存储网卡**、**通用节点** 与 **分布式存储集群**；支持切换“独立存储网”或“业务+存储融合网”模式 |
-| **4. 业务面（前端网）** | 承载集群调度（K8s/Slurm）、推理 API 服务、样本预处理及业务东西/南北向流量 | EVPN-VXLAN / M-LAG；25G 下行 / 100G 上行 | 业务汇聚（Agg）-> 业务接入（Server ToR / Leaf），双上行冗余 | 北向直连**核心交换机区**，南向采用双 ToR（M-LAG）连接 GPU 服务器业务口、CPU 服务器及存储管理/业务口 |
-| **5. 管理面（带外/带内运维网）** | 承载全网服务器 BMC/IPMI 带外管理、交换机 Mgmt 口带外纳管及监控巡检 | IPMI / Redfish / SNMP / Telemetry；1G 电口下行 / 10G~25G 光口上行 | 管理汇聚交换机（Mgmt Agg）-> 带外管理接入交换机（OOB ToR） | **显示优化关键点**：全网所有设备均需接管理网，若直接画满全图实线会严重切割画面。采用**右侧独立管理垂直通道 + 端口徽标（Mgmt Badge）/ 虚线汇流母线**方式，既完整体现连接关系又保持主画面清爽 |
+| **2. 参数面（计算与入参存储网）** | 承载 GPU 集合通信（All-Reduce / All-to-All）及**高性能全闪存储 RDMA 直通读写（GDS / 3FS / Checkpoint 秒级落盘）** | RoCEv2（PFC+ECN）或 InfiniBand；200G / 400G / 800G | 二层 Spine-Leaf 或三层 Core-Spine-Leaf；支持 **Rail-Optimized（轨优化）**；支持 **「独立参数面存储 Leaf (`Param-Sto-Leaf`) 分池」** 与 **「混插计算 Leaf」** 双模式 | 核心视觉 C 位高亮展示；分池模式下底层拆分为左子池 `Param-Leaf (计算)` 与右子池 `Param-Sto-Leaf (存储)` 并列上联共享 `Param-Spine`，入参存储采用专属靛青色子轨道与计算轨道清晰分离 |
+| **3. 数据面（常规存储网）** | 承载温冷训练样本库、对象/并行文件系统容量池及通用节点存储访问 | RoCEv2 / TCP；100G / 200G / 400G | Storage Spine - Storage Leaf 二层 Clos 或单层 M-LAG | 支持**「入参高性能存储池 + 数据面常规存储池」双池并存**；当采用**「全量存储入参（数据面 0 端口需求或设为不建独立数据面）」**时，支持自动或一键收起数据面泳道 |
+| **4. 业务面（前端网）** | 承载集群调度（K8s/Slurm）、推理 API 服务、样本预处理及业务东西/南北向流量 | EVPN-VXLAN / M-LAG；25G 下行 / 100G 上行 | 业务汇聚（Agg）-> 业务接入（Server ToR / Leaf），双上行冗余 | 北向直连**核心交换机区**，南向采用双 ToR（M-LAG）统一连接 GPU 服务器、CPU 服务器及双存储池业务网口 |
+| **5. 管理面（带外/带内运维网）** | 承载全网服务器 BMC/IPMI 带外管理、交换机 Mgmt 口带外纳管及监控巡检 | IPMI / Redfish / SNMP / Telemetry；1G 电口下行 / 10G~25G 光口上行 | 管理汇聚交换机（Mgmt Agg）-> 带外管理接入交换机（OOB ToR） | **显示优化关键点**：采用**右侧独立管理垂直通道 + 端口徽标（Mgmt Badge）/ 虚线汇流母线**方式，自动汇总全网服务器与全部交换机（含 `Param-Sto-Leaf`）带外口 |
 
 ### 2.2 整体逻辑连接全景图
 
@@ -42,17 +42,18 @@ flowchart TB
         Sec --> Core["核心交换机集群 (Core Switch M-LAG)"]
     end
 
-    subgraph MidPlanes["中部：四大交换网络平面（横向分区并列）"]
+    subgraph MidPlanes["中部：四大交换网络平面（横向分区并列，数据面可按需收起）"]
         subgraph BizPlane["业务面 (25G/100G)"]
             BizAgg["业务汇聚交换机 (Biz Agg)"] --> BizLeaf["业务接入交换机 (Biz ToR M-LAG)"]
         end
 
-        subgraph ParamPlane["参数面 / 智算RDMA网 (200G/400G/800G)"]
-            ParamCore["参数面 Core (超大规模三层可选)"] -.-> ParamSpine["参数面 Spine 交换机集群"]
-            ParamSpine --> ParamLeaf["参数面 Leaf 交换机 (支持 Rail 轨优化分组)"]
+        subgraph ParamPlane["参数面 / 智算RDMA无损网 (200G/400G/800G)"]
+            ParamCore["参数面 Core (超大规模三层可选)"] -.-> ParamSpine["参数面 Spine 交换机集群 (计算+入参存储共享转发)"]
+            ParamSpine --> ParamLeaf["参数面计算 Leaf (Param-Leaf · Rail轨优化)"]
+            ParamSpine --> ParamStoLeaf["参数面存储 Leaf (Param-Sto-Leaf · 独立分池或混插可选)"]
         end
 
-        subgraph DataPlane["数据面 / 高速存储网 (100G/200G)"]
+        subgraph DataPlane["数据面 / 常规高速存储网 (100G/200G，全量入参时可免建)"]
             DataSpine["数据面 Storage Spine"] --> DataLeaf["数据面 Storage Leaf"]
         end
 
@@ -61,29 +62,33 @@ flowchart TB
         end
     end
 
-    subgraph SouthPool["南向：算力、通用计算与存储资源池"]
-        GPUPool["AI 智算 GPU 服务器集群 (含8×参数口 + 2×数据口 + 2×业务口 + 1×BMC)"]
-        CPUPool["通用计算 / 调度 / 推理网关 CPU 服务器集群"]
-        StoragePool["高性能并行存储节点集群 (NVMe 全闪 / 混闪)"]
+    subgraph SouthPool["南向：算力、通用计算、双存储池与运维资源池"]
+        CPUPool["通用计算 / 调度 CPU 服务器集群"]
+        GPUPool["AI 智算 GPU 服务器集群 (8×参数口 + 0~2×数据口 + 2×业务口 + 1×BMC)"]
+        ParamStoPool["高性能入参存储集群 (GPUDirect/3FS 全闪 · 2~8×入参RDMA口 + 2×业务口 + 1×BMC)"]
+        DataStoPool["数据面常规并行存储集群 (容量型分布式存储 · 2~4×数据口 + 2×业务口 + 1×BMC)"]
         OpsNode["运维监控 / 带外管控服务器"]
     end
 
     Core ==> BizAgg
     Core -.-> MgmtAgg
 
-    BizLeaf ==> GPUPool
     BizLeaf ==> CPUPool
-    BizLeaf --> StoragePool
+    BizLeaf ==> GPUPool
+    BizLeaf --> ParamStoPool
+    BizLeaf --> DataStoPool
 
     ParamLeaf === GPUPool
+    ParamStoLeaf === ParamStoPool
 
     DataLeaf ==> GPUPool
-    DataLeaf ==> StoragePool
+    DataLeaf ==> DataStoPool
     DataLeaf -.-> CPUPool
 
-    MgmtLeaf -.-> GPUPool
     MgmtLeaf -.-> CPUPool
-    MgmtLeaf -.-> StoragePool
+    MgmtLeaf -.-> GPUPool
+    MgmtLeaf -.-> ParamStoPool
+    MgmtLeaf -.-> DataStoPool
     MgmtLeaf -.-> OpsNode
 ```
 
@@ -95,30 +100,33 @@ flowchart TB
 
 ### 3.1 分区泳道矩阵版面（Canvas Zoning）
 
-画布采用标准工程图纸比例（自适应宽高，支持 `16:9` 汇报屏比例与 `A3/A2` 横向图纸比例），划分为五大固定视觉区块与信息栏：
+画布采用标准工程图纸比例（自适应宽高，支持 `16:9` 汇报屏比例与 `A3/A2` 横向图纸比例），划分为五大固定视觉区块与信息栏（支持参数面内部双 Leaf 子池并列及零数据面自动收起）：
 
 ```text
-+---------------------------------------------------------------------------------------------------+
-| [图纸标题栏 Title Block] 项目名称 | 总算力节点规模 | 参数面架构(如2层RoCEv2 1:1) | 版本与生成日期   |
-+---------------------------------------------------------------------------------------------------+
-|                         【一、外网边界与核心汇聚区 (Northbound Core & WAN)】                       |
-|      [互联网/专线] <===> [出口路由器×2] <===> [防火墙/LB×2] <===> [核心交换机 Core×2 (M-LAG)]      |
-+------------------------+---------------------------+-----------------------+----------------------+
-|  【二、业务面交换区】   |   【三、参数面交换区】     |  【四、数据面交换区】  | 【五、管理面通道】    |
-|                        |   (视觉C位高亮底色框)      |                       |  (低饱和度侧翼区)     |
-|   [业务汇聚交换机]      |    [参数面 Spine 集群]    |  [存储 Spine 集群]    |   [管理汇聚 MgmtAgg]  |
-|          ||            |      /    |     \         |        /     \        |          |           |
-|   [业务接入 ToR 组]     | [Rail-1] ...  [Rail-8]    | [存储 Leaf 交换机组]  |   [带外接入 OOB ToR]  |
-+------------------------+---------------------------+-----------------------+----------------------+
-|                           【六、南向基础设施资源池 (Infrastructure Pools)】                         |
-|  +----------------------+  +------------------------------------+  +-------------------+ +------+ |
-|  | 通用CPU/调度节点池   |  |   AI GPU 算力集群池 (按Pod/SU分组) |  | 高性能存储资源池  | |运维区| |
-|  | [CPU Srv #01..#N]    |  |   [GPU Srv #01] ... [GPU Srv #M]   |  | [Storage #01..#K] | |[监控]| |
-|  +----------------------+  +------------------------------------+  +-------------------+ +------+ |
-+---------------------------------------------------------------------------------------------------+
-| [图例与链路色标 Legend] ━━800G/400G参数面  ━━200G/100G数据面  ━━25G/100G业务面  ┅┅1G/10G管理面     |
-| [BOM与端口核算摘要 Summary] 各平面交换机总数 | 端口占用率 | 收敛比校验状态 | 光模块/AOC线缆预估    |
-+---------------------------------------------------------------------------------------------------+
++----------------------------------------------------------------------------------------------------------+
+| [图纸标题栏 Title Block] 项目名称 | 总算力与入参存储规模 | 参数面架构(2层RoCEv2 1:1) | 版本与生成日期    |
++----------------------------------------------------------------------------------------------------------+
+|                            【一、外网边界与核心汇聚区 (Northbound Core & WAN)】                          |
+|        [互联网/专线] <===> [出口路由器×2] <===> [防火墙/LB×2] <===> [核心交换机 Core×2 (M-LAG)]          |
++--------------------+------------------------------------------+---------------------+--------------------+
+| 【二、业务面交换区】|        【三、参数面交换区 (C位高亮)】     |【四、数据面(可收起)】| 【五、管理面通道】 |
+|                    |          [参数面 Spine 共享核心集群]       |                     |                    |
+|  [业务汇聚交换机]   |            /          |          \       |   [存储 Spine 集群] |  [管理汇聚 MgmtAgg]|
+|         ||         |  +--------------------+ +--------------+ |        /     \      |         |          |
+|  [业务接入 ToR 组]  |  |[Param-Leaf 计算池] | |[Param-Sto池] | |  [存储 Leaf 交换机] |  [带外接入 OOB ToR]|
+|                    |  | [Rail-1..Rail-8]   | |[Sto-Leaf×2M] | |                     |                    |
++--------------------+------------------------------------------+---------------------+--------------------+
+|         [5轨正交汇流走廊：1-业务母线 | 2-GPU计算参数母线 | 3-入参存储靛青专轨 | 4-数据母线 | 5-OOB虚线]   |
++----------------------------------------------------------------------------------------------------------+
+|                              【六、南向基础设施资源池 (Infrastructure Pools)】                           |
+| +---------------+ +------------------------+ +-------------------+ +------------------+ +--------------+ |
+| | 通用CPU调度池 | | AI GPU 算力集群池      | | 高性能入参存储池  | | 数据面常规存储池 | | 运维管控区   | |
+| | [CPU #01..#N] | | [GPU Srv #01..#M]      | | [NVMe/3FS 入参池] | | [Storage #01..#K]| | [监控/堡垒机]| |
+| +---------------+ +------------------------+ +-------------------+ +------------------+ +--------------+ |
++----------------------------------------------------------------------------------------------------------+
+| [图例与链路色标 Legend] ━━参数面计算 ━━入参存储直通(靛青) ━━数据面存储 ━━业务面 ┅┅管理面OOB               |
+| [BOM与端口核算摘要 Summary] 各平面交换机总数(含入参存储Leaf) | 端口占用率 | 联合收敛比 | 光模块/线缆预估 |
++----------------------------------------------------------------------------------------------------------+
 ```
 
 ### 3.2 大规模节点抗杂乱三级展示模式（Display Granularity）
@@ -129,27 +137,29 @@ flowchart TB
    - 逐台绘制每一台交换机与服务器节点，逐条绘制物理/聚合连线，适合小规模智算一体机或单 Pod 内部详图。
 2. **首尾枚举省略模式（Representative Ellipsis，默认推荐，标书经典画法）**
    - 当同类设备数量 `N > 阈值`（如 32 台 Leaf、128 台 GPU 服务器）时，绘制 `#01`、`#02` ... `#N` 代表性卡片，中间以标准 `···（共 N 台，款型 XXX）` 徽标衔接。
-   - **优势**：既保留了单台设备的上下行连线拓扑范式（如 1 台 8 卡服务器如何分别连入 8 个 Rail 的 Leaf、双上联业务 ToR、双上联存储 Leaf），又将画布宽度严格控制在单屏可读范围内。
+   - **参数面双子池自适应紧凑化**：当存在独立 `Param-Sto-Leaf` 分池时，左子池 `Param-Leaf` 自动采用对称紧凑枚举（`Rail-1 #01 ··· 共N台 ··· Rail-8 #N`），右子池 `Param-Sto-Leaf` 采用成对/对称枚举（`#01 ==M-LAG== #02` 或 `#01 ··· 共K台 ··· #K`），确保单屏宽度紧凑协调。
 3. **立体叠卡聚合模式（Stacked Summary，适合高层汇报宏观架构图）**
-   - 将同层级同款型设备渲染为三层错位立体叠卡图标，右上角醒目标注数量胶囊（如 `×64 台`），层间采用加粗母线并附带总带宽与总链路数标签（如 `512 × 400GE RoCEv2`）。
+   - 将同层级同款型设备渲染为三层错位立体叠卡图标（分池模式下左一张 `Param-Leaf ×N` 叠卡、右一张 `Param-Sto-Leaf ×K` 叠卡并列上联 `Param-Spine`），右上角醒目标注数量胶囊，层间采用加粗母线并附带总带宽标签。
 
 ### 3.3 连线路由与多平面防交叉优化
 
 - **Spine-Leaf 交叉全互联束线 vs 正交汇流母线**：
-  - 在参数面和数据面内部，默认采用**对称斜向直线束（Clos Cross-Mesh）**，一眼体现 Spine-Leaf 无阻塞全互联特征；当代表节点过多时可切换为**正交水平汇流母线（Bus Trunk）**。
-- **跨平面南向连接正交走廊（Horizontal Bus Channels）**：
-  - 南向资源池（如 GPU 服务器）需要同时连接参数面、数据面、业务面、管理面四个平面的 Leaf。为避免斜线横穿整个画布，在资源池上方开辟 **4 条平行水平路由轨道（Bus Lanes）**，各平面下联线垂直落入对应颜色的水平轨道，再垂直注入目标服务器对应网卡锚点（NIC Port Anchor），实现**100% 正交无斜穿折线**。
+  - 在参数面和数据面内部，默认采用**对称斜向直线束（Clos Cross-Mesh）**，计算 Leaf 子池（科技蓝）与存储 Leaf 子池（冰川靛青）各自全互联上联至共享 `Param-Spine` 集群，直观呈现 GPU 节点经过 Spine 单跳无阻塞读写高性能入参存储的物理路径；代表节点过多时也可切换为**正交水平汇流母线（Bus Trunk）**。
+- **跨平面南向连接五轨正交走廊（5-Lane Horizontal Bus Channels）**：
+  - 为彻底杜绝「GPU 计算参数线」与「高性能存储入参线」混成同一根母线产生工程歧义，在资源池上方动态开辟 **4～5 条平行水平路由轨道（Bus Lanes）**：`1. 业务面轨道 (biz)`、`2. 参数面 GPU 计算轨道 (param)`、**`3. 参数面存储入参专属子轨道 (param_sto)`**、`4. 数据面轨道 (data)`、`5. 管理面轨道 (mgmt)`。
+  - 南向资源池严格按 `CPU 池 → GPU 算力池 → 高性能入参存储池 → 数据面常规存储池 → 运维池` 从左至右排布，使 `Param-Sto-Leaf`（位于参数面右半区）正对下方的 `高性能入参存储池`，实现**超短距离垂直落线、零跨池交叉**。
 - **管理面“轻量化徽标（OOB Badge）”选项**：
-  - 支持两种管理面表达方式：① **完整虚线连线模式**（显示管理面到各资源池的灰绿色正交虚线）；② **清爽徽标引用模式**（管理面区域完整画出 `Mgmt Agg -> OOB ToR`，各交换机与服务器组右下角显示 `[M: OOB接入]` 对接标签，彻底消除管理线对高速业务线的视觉干扰）。
+  - 支持两种管理面表达方式：① **完整虚线连线模式**；② **清爽徽标引用模式**（各交换机与服务器组右下角显示 `[OOB]` 对接标签，消除管理线对高速业务线的视觉干扰）。
 - **高可用（M-LAG / 堆叠）专属图元**：
-  - 成对部署的核心交换机、业务接入 ToR、边界防火墙自动绘制**双横线椭圆环（Peer-Link / Stack 标识）**。
+  - 成对部署的核心交换机、业务接入 ToR、边界防火墙以及启用双归冗余的 `Param-Sto-Leaf` 自动绘制**双横线椭圆环（Peer-Link / Stack 标识）**。
 
 ### 3.4 链路视觉编码规范（Color & Stroke System）
 
 | 网络平面 / 链路类型 | 浅色模式主色（标书打印友好） | 深色模式主色（大屏汇报友好） | 线型与线宽 | 典型标签示例 |
 | :--- | :--- | :--- | :--- | :--- |
-| **参数面（400G / 800G / 200G）** | 深邃科技蓝 `#1D4ED8` | 电光青蓝 `#38BDF8` | 实线 `2.5px` | `8×400GE RoCEv2` |
-| **数据面（100G / 200G 存储）** | 翡翠青绿 `#0D9488` | 荧光翠绿 `#2DD4BF` | 实线 `2.0px` | `2×200GE Storage` |
+| **参数面 · GPU 计算链路 (`param`)** | 深邃科技蓝 `#1D4ED8` | 电光青蓝 `#38BDF8` | 实线 `2.5px` | `8×400GE RoCEv2` |
+| **参数面 · 高性能存储入参 (`param_sto`)** | 冰川靛青 `#0284C7` *(底色 `#E0F2FE`)* | 电光靛蓝 `#818CF8` *(底色 `rgba(129,140,248,0.14)`)* | 实线 `2.3px` + `[入参]` 端子徽标 | `入参 4×400GE RDMA` |
+| **数据面 · 常规存储网 (`data`)** | 翡翠青绿 `#0D9488` | 荧光翠绿 `#2DD4BF` | 实线 `2.0px` | `2×200GE Storage` |
 | **业务面（25G / 100G 业务）** | 琥珀紫蓝 `#6D28D9` | 亮紫罗兰 `#A78BFA` | 实线 `1.8px` | `2×25GE Bond` |
 | **核心汇聚及北向出口** | 沉稳绛红/深橙 `#C2410C` | 珊瑚亮橙 `#FB923C` | 双实线 `2.2px` | `2×100GE Uplink` |
 | **管理面（1G BMC / 10G 上联）** | 石墨灰 `#64748B` | 银灰 `#94A3B8` | 虚线 `1.2px` (`4,3`) | `1GE BMC / OOB` |
@@ -161,23 +171,34 @@ flowchart TB
 
 ### 4.1 输入参数结构设计
 
-用户输入分为三大板块：**全局架构策略**、**南向服务器/存储清单**、**各平面交换机与出口设备清单**。支持同一平面/资源池添加多种不同款型的设备条目。
+用户输入分为三大板块：**全局架构策略**、**南向服务器/存储清单**、**各平面交换机与出口设备清单**。支持同一平面/资源池添加多种不同款型的设备条目，并向后兼容旧版 JSON 存档。
 
 ```json
 {
   "projectMeta": {
-    "title": "某智算中心一期 128节点千卡集群网络架构图",
-    "version": "v1.0",
-    "author": "网络架构组",
+    "title": "某智算中心一期 128节点千卡集群网络架构图（含高性能存储入参）",
+    "subtitle": "400GE RoCEv2 二层轨优化 · 独立入参存储 Leaf 分池 + 数据面温冷存储双池",
+    "version": "v1.6",
     "theme": "light",
     "displayMode": "representative",
-    "mgmtLinkStyle": "bus_dashed"
+    "linkStyle": "clos",
+    "mgmtLinkStyle": "bus_dashed",
+    "showLinkLabels": true
+  },
+  "visiblePlanes": {
+    "core": true,
+    "param": true,
+    "data": true,
+    "biz": true,
+    "mgmt": true
   },
   "architecturePolicy": {
     "paramPlaneTopology": "rail_optimized_2tier",
     "railsCount": 8,
     "podSize": 64,
+    "paramStorageMode": "dedicated",
     "storagePlaneMode": "dedicated",
+    "autoHideEmptyDataPlane": true,
     "coreRedundancy": "mlag",
     "enableWanZone": true
   },
@@ -189,10 +210,23 @@ flowchart TB
       "model": "8×GPU Server (H800/昇腾910B级)",
       "count": 128,
       "nics": {
-        "param": { "ports": 8, "speedGbps": 400, "mode": "rail_1to1" },
-        "data":  { "ports": 2, "speedGbps": 200, "mode": "dual_homing" },
-        "biz":   { "ports": 2, "speedGbps": 25,  "mode": "mlag_bond" },
-        "mgmt":  { "ports": 1, "speedGbps": 1,   "mode": "access" }
+        "param": { "ports": 8, "speedGbps": 400 },
+        "data":  { "ports": 2, "speedGbps": 200 },
+        "biz":   { "ports": 2, "speedGbps": 25 },
+        "mgmt":  { "ports": 1, "speedGbps": 1 }
+      }
+    },
+    {
+      "id": "srv_param_sto",
+      "category": "param_storage",
+      "name": "高性能入参全闪存储集群",
+      "model": "NVMe 全闪训推缓存节点 (GPUDirect / 3FS / A800级)",
+      "count": 8,
+      "nics": {
+        "param": { "ports": 4, "speedGbps": 400 },
+        "data":  { "ports": 0, "speedGbps": 0 },
+        "biz":   { "ports": 2, "speedGbps": 25 },
+        "mgmt":  { "ports": 1, "speedGbps": 1 }
       }
     },
     {
@@ -203,22 +237,22 @@ flowchart TB
       "count": 16,
       "nics": {
         "param": { "ports": 0, "speedGbps": 0 },
-        "data":  { "ports": 1, "speedGbps": 100, "mode": "single_or_dual" },
-        "biz":   { "ports": 2, "speedGbps": 25,  "mode": "mlag_bond" },
-        "mgmt":  { "ports": 1, "speedGbps": 1,   "mode": "access" }
+        "data":  { "ports": 2, "speedGbps": 100 },
+        "biz":   { "ports": 2, "speedGbps": 25 },
+        "mgmt":  { "ports": 1, "speedGbps": 1 }
       }
     },
     {
       "id": "srv_storage",
       "category": "storage_node",
-      "name": "高性能并行全闪存储节点",
-      "model": "NVMe 全闪分布式存储节点",
-      "count": 24,
+      "name": "数据面容量型并行存储节点",
+      "model": "分布式混闪/全闪容量存储节点",
+      "count": 16,
       "nics": {
         "param": { "ports": 0, "speedGbps": 0 },
-        "data":  { "ports": 4, "speedGbps": 200, "mode": "ecmp_active" },
-        "biz":   { "ports": 2, "speedGbps": 25,  "mode": "mlag_bond" },
-        "mgmt":  { "ports": 1, "speedGbps": 1,   "mode": "access" }
+        "data":  { "ports": 2, "speedGbps": 200 },
+        "biz":   { "ports": 2, "speedGbps": 25 },
+        "mgmt":  { "ports": 1, "speedGbps": 1 }
       }
     }
   ],
@@ -226,25 +260,26 @@ flowchart TB
     "wanAndCore": {
       "wanType": "互联网多线 BGP + 政企云专线",
       "routers":   { "enabled": true, "model": "高端核心出口路由器", "count": 2, "uplinkSpeed": 100 },
-      "firewalls": { "enabled": true, "model": "万兆/百兆数据中心防火墙", "count": 2, "deployMode": "inline_ha" },
-      "loadBalancers": { "enabled": false, "model": "应用交付 AD/LB", "count": 2, "deployMode": "bypass" },
+      "firewalls": { "enabled": true, "model": "万兆/百G数据中心防火墙", "count": 2, "deployMode": "inline_ha" },
+      "loadBalancers": { "enabled": true, "model": "应用交付 AD/LB", "count": 2, "deployMode": "bypass" },
       "coreSwitches": { "model": "框式/盒式核心交换机 (32×100G + 8×400G)", "count": 2, "downlinkPorts": 32, "downlinkSpeed": 100 }
     },
     "paramPlane": {
       "core":  { "enabled": false, "model": "64×400G Core", "count": 0, "ports": 64, "speedGbps": 400 },
-      "spine": { "model": "64×400GE 无损智算交换机", "count": 16, "ports": 64, "speedGbps": 400 },
-      "leaf":  { "model": "64×400GE 无损智算交换机", "count": 32, "downlinkPorts": 32, "uplinkPorts": 32, "speedGbps": 400 }
+      "spine": { "model": "64×400GE 无损智算交换机", "count": 18, "ports": 64, "speedGbps": 400 },
+      "leaf":  { "model": "64×400GE 无损智算交换机", "count": 32, "downlinkPorts": 32, "uplinkPorts": 32, "speedGbps": 400 },
+      "storageLeaf": { "enabled": true, "model": "32×400GE 无损存储接入交换机", "count": 2, "downlinkPorts": 16, "uplinkPorts": 16, "speedGbps": 400, "mlag": true }
     },
     "dataPlane": {
-      "spine": { "model": "32×200GE / 64×200GE 存储核心", "count": 4, "ports": 64, "speedGbps": 200 },
-      "leaf":  { "model": "48×200GE 存储接入交换机", "count": 12, "downlinkPorts": 32, "uplinkPorts": 16, "speedGbps": 200 }
+      "spine": { "model": "64×200GE 存储核心", "count": 4, "ports": 64, "speedGbps": 200 },
+      "leaf":  { "model": "48×200GE 存储接入交换机", "count": 10, "downlinkPorts": 32, "uplinkPorts": 16, "speedGbps": 200 }
     },
     "bizPlane": {
-      "agg":  { "model": "32×100GE 业务汇聚交换机", "count": 2, "downlinkPorts": 28, "uplinkPorts": 4, "speedGbps": 100 },
+      "agg":  { "enabled": true, "model": "32×100GE 业务汇聚交换机", "count": 2, "downlinkPorts": 28, "uplinkPorts": 4, "speedGbps": 100 },
       "leaf": { "model": "48×25GE + 8×100GE 业务接入 ToR", "count": 8, "downlinkPorts": 48, "downlinkSpeed": 25, "uplinkPorts": 8, "uplinkSpeed": 100 }
     },
     "mgmtPlane": {
-      "agg":  { "model": "24×10GE + 4×25GE 管理汇聚", "count": 2, "downlinkPorts": 24, "speedGbps": 10 },
+      "agg":  { "enabled": true, "model": "24×10GE + 4×25GE 管理汇聚", "count": 2, "downlinkPorts": 24, "downlinkSpeed": 10, "uplinkPorts": 4, "uplinkSpeed": 25 },
       "leaf": { "model": "48×1GE电 + 4×10GE光 带外OOB交换机", "count": 6, "downlinkPorts": 48, "downlinkSpeed": 1, "uplinkPorts": 4, "uplinkSpeed": 10 }
     }
   }
@@ -255,35 +290,51 @@ flowchart TB
 
 为加快录入速度，工具内置智算中心主流通用规格字典（同时支持用户直接输入自定义厂商型号名称，如华为 CloudEngine、H3C、锐捷、中兴、NVIDIA Spectrum/Quantum、Arista 等）：
 
-- **服务器预设模板**：
-  - `8卡 400G 旗舰训推服务器`（8×400G 参数 + 2×200G 数据 + 2×25G 业务 + 1×1G BMC）
-  - `8卡 200G 标准训练服务器`（8×200G 参数 + 2×100G 数据 + 2×25G 业务 + 1×1G BMC）
-  - `4卡 PCIe 推理服务器`（2×100G/200G 参数或无参数口 + 2×25G/100G 业务 + 1×1G BMC）
-  - `通用 CPU 管理/调度节点`、`分布式全闪存储节点`、`运维管控节点`
-- **交换机预设模板**：
-  - 高速无损交换机：`64×800GE`、`64×400GE`、`32×400GE`、`64×200GE`、`32×200GE`
-  - 业务与汇聚交换机：`48×25GE + 8×100GE`、`48×10GE + 6×100GE`、`32×100GE`、`36×400GE`
+- **服务器与存储预设模板（`SERVER_TEMPLATES`）**：
+  - `8卡 400G 旗舰训推 GPU 服务器`（8×400G 参数 + 2×200G 数据 + 2×25G 业务 + 1×1G BMC）
+  - `8卡 200G 标准训练 GPU 服务器`（8×200G 参数 + 2×100G 数据 + 2×25G 业务 + 1×1G BMC）
+  - `4卡 PCIe 推理 GPU 服务器`（2×200G 参数 + 2×100G 数据 + 2×25G 业务 + 1×1G BMC）
+  - **`高性能入参全闪存储节点 (400G RDMA)`**（分类 `param_storage`，`4×400G 入参 + 0×数据 + 2×25G 业务 + 1×1G BMC`，适用于 GPUDirect Storage / 3FS / OceanStor A800 热缓存池）
+  - **`高性能入参全闪存储节点 (200G RDMA)`**（分类 `param_storage`，`4×200G 入参 + 0×数据 + 2×25G 业务 + 1×1G BMC`）
+  - `数据面并行存储节点 (NVMe/混闪)`（分类 `storage_node`，`0×参数 + 4×200G 数据 + 2×25G 业务 + 1×1G BMC`）
+  - `通用 CPU 管理/调度节点`、`运维监控/带外管控节点`
+- **交换机预设模板（`SWITCH_PRESETS`）**：
+  - 参数面高速无损交换机（含 `Param-Leaf` 与 `Param-Sto-Leaf` 共用/专用规格）：`128×800GE`、`128×400GE`、`64×800GE`、`64×400GE`、`32×400GE`、`64×200GE`、`32×200GE`
+  - 数据面存储交换机：`128×400GE`、`64×400GE`、`64×200GE`、`48×200GE`、`32×100GE`
+  - 业务与汇聚交换机：`48×25GE + 8×100GE`、`48×10GE + 6×100GE`、`32×100GE`、`64×100GE`、`32×400GE`
   - 带外管理交换机：`48×1GE + 4×10GE`、`24×1GE + 4×10GE`
-- **一键场景预设（Quick Presets）**：
-  - 顶部提供 4 个典型规模样板一键加载：`小型智算一体机柜（8台GPU / 单层或精简架构）`、`中型标准集群（64台512卡 / 2层 Rail-Optimized）`、`大型千卡集群（128台1024卡 / 多Rail满配）`、`超大规模多Pod集群（512台4096卡 / 3层Core-Spine-Leaf）`。
+- **一键场景预设（`PRESET_SCENARIOS`，共 6 套典型架构）**：
+  1. `small_64gpu`：小型智算微集群（8台 / 64卡）
+  2. `all_in_param_256gpu`：**全量存储入参精简集群（32台256卡 · 无独立数据面）** — 展示算存一体全走参数面、自动收起独立数据面的极简四平面架构
+  3. `medium_512gpu`：中型标准智算集群（64台 / 512卡）
+  4. `large_1024gpu`：大型千卡智算集群（128台 / 1024卡 · 传统五平面）
+  5. `param_sto_1024gpu`：**千卡训推 + 双存储池集群（128台1024卡 · 入参全闪 + 数据面温冷池）** — 展示独立 `Param-Sto-Leaf` 分池上联 `Param-Spine` 与数据面常规存储并存的生产级标杆架构
+  6. `mega_4096gpu`：超大规模多Pod集群（512台 / 4096卡 / 三层 Core-Spine-Leaf）
 
 ### 4.3 端口配比校验与“一键自动配平”算法
 
-系统支持**双向工作流**：既允许用户手工指定所有交换机台数并由系统执行校验，也允许用户仅输入服务器规模后点击**「智能推算交换机数量」**自动回填表单。
+系统支持**双向工作流**：既允许用户手工指定所有交换机台数并由系统执行校验，也允许用户仅输入服务器与存储规模后点击**「智能配平交换机」**自动回填全网五平面交换机数量。
 
-1. **参数面端口与收敛比核算公式**：
-   - 设 GPU 服务器总参数网卡端口数为 $P_{\text{srv\_param}} = \sum (N_{\text{srv}, i} \times k_{\text{param}, i})$。
-   - 参数面 Leaf 总下行可用口数 $P_{\text{leaf\_down}} = N_{\text{leaf}} \times D_{\text{leaf}}$。
-     - **校验规则 1（下行接入容量）**：必须满足 $P_{\text{leaf\_down}} \ge P_{\text{srv\_param}}$，否则触发红色告警「参数面 Leaf 下行端口不足，缺口 X 个」。
-     - **校验规则 2（Rail 轨对齐）**：若开启 `Rail-Optimized` 模式（轨数 $R = 8$），校验 $N_{\text{leaf}}$ 是否为 $R$ 的整数倍（如 8、16、32 台），若不整除则给出橙色架构建议提示。
-   - 参数面实际收敛比（Oversubscription Ratio）：
-     $$\text{Ratio}_{\text{param}} = \frac{\text{已用 Leaf 下行总带宽}}{\text{可用 Leaf-Spine 互联总带宽}} = \frac{P_{\text{srv\_param}} \times BW_{\text{down}}}{\min(N_{\text{leaf}} \times U_{\text{leaf}}, N_{\text{spine}} \times P_{\text{spine}}) \times BW_{\text{up}}}$$
-     自动格式化显示为 `1 : 1.0 (无收敛)`、`1 : 2.0` 等，并在参数面分区标题栏实时展示。
+1. **参数面「计算 + 存储入参」双流端口与联合收敛比核算公式**：
+   - **需求流拆分识别规则**：
+     - 凡满足 `category === 'param_storage' || category === 'storage_node'` 且 `nics.param.ports > 0` 的节点归入**入参存储流**：需求口数 $P_{\text{param\_sto}} = \sum (N_i \cdot k_{\text{param}, i})$，需求带宽 $BW_{\text{param\_sto}} = \sum (N_i \cdot k_{\text{param}, i} \cdot v_{\text{param}, i})$；
+     - 其余 `nics.param.ports > 0` 的算力节点归入**GPU 计算流**：需求口数 $P_{\text{param\_calc}} = \sum (N_j \cdot k_{\text{param}, j})$，需求带宽 $BW_{\text{param\_calc}} = \sum (N_j \cdot k_{\text{param}, j} \cdot v_{\text{param}, j})$。
+   - **模式 A：独立参数面存储 Leaf 分池（`paramStorageMode === 'dedicated'`，默认推荐）**
+     - **计算 Leaf (`paramPlane.leaf`) 校验**：仅承接 $P_{\text{param\_calc}}$，可用下行口 $C_{\text{calc\_down}} = N_{\text{leaf}} \times D_{\text{leaf}}$。若 $C_{\text{calc\_down}} < P_{\text{param\_calc}}$ 则触发 `err` 缺口告警；若开启 `Rail-Optimized`（轨数 $R$），**仅对计算 Leaf 台数 $N_{\text{leaf}}$ 校验 $N_{\text{leaf}} \bmod R === 0$**（独立存储 Leaf 台数绝不混入 GPU 轨数整除校验）。
+     - **独立存储 Leaf (`paramPlane.storageLeaf`) 校验**：承接 $P_{\text{param\_sto}}$，可用下行口 $C_{\text{sto\_down}} = N_{\text{sto\_leaf}} \times D_{\text{sto\_leaf}}$。
+       - 若 $P_{\text{param\_sto}} > 0$ 且 $C_{\text{sto\_down}} < P_{\text{param\_sto}}$，触发 `err`：「参数面存储 Leaf (`Param-Sto-Leaf`) 下行端口不足，缺口 X 口」；
+       - **奇偶高可用校验**：若 $N_{\text{sto\_leaf}} > 0$ 且 $N_{\text{sto\_leaf}} \bmod 2 \neq 0$，触发 `warn` 提示成对偶数部署（$\ge 2$ 台）以满足存储双归 M-LAG / 多路径冗余。
+     - **共享 `Param-Spine` 联合上联与收敛比**：
+       $$BW_{\text{up\_plan}} = N_{\text{leaf}} \cdot U_{\text{leaf}} \cdot v_{\text{leaf}} + N_{\text{sto\_leaf}} \cdot U_{\text{sto\_leaf}} \cdot v_{\text{sto\_leaf}}, \qquad BW_{\text{spine}} = N_{\text{spine}} \cdot P_{\text{spine}} \cdot v_{\text{spine}}$$
+       $$\text{Ratio}_{\text{param}} = \frac{BW_{\text{param\_calc}} + BW_{\text{param\_sto}}}{\min\left(BW_{\text{up\_plan}},\; BW_{\text{spine}}\right)}$$
+       当 $N_{\text{spine}} > 0$ 且 $BW_{\text{spine}} < BW_{\text{up\_plan}}$（或单台 Spine 端口数 $P_{\text{spine}} < N_{\text{leaf}} + N_{\text{sto\_leaf}}$ 无法实现单跳全互联）时，触发 `warn` 架构提示。
+   - **模式 B：与计算 Leaf 混插合用（`paramStorageMode === 'shared'`）**
+     - `Param-Sto-Leaf` 台数计为 `0`；计算 Leaf 下行口统一承载 $P_{\text{param\_calc}} + P_{\text{param\_sto}}$，上联至 `Param-Spine` 统一计算收敛比。
 
-2. **数据面、业务面与管理面核算**：
-   - **数据面**：汇总 GPU 服务器存储口 + 存储节点高速口 + CPU 节点存储口，校验 Storage Leaf 下行口及 Storage Spine 端口容量。
-   - **业务面**：汇总全量服务器双上联业务口（考虑 M-LAG 成对部署，$N_{\text{biz\_leaf}}$ 需为偶数），核算 ToR 下行占用率与上联至业务汇聚/核心交换机的带宽收敛比。
-   - **管理面**：自动汇总**服务器 BMC 口 + 全网所有平面交换机/防火墙/路由器的带外 Mgmt 口**（每台网络设备默认计 1 个 1G 带外口），精确计算 OOB ToR 端口需求（解决人工算表最常漏算“交换机自身管理口”的行业痛点！）。
+2. **数据面（含零数据面自动收起）、业务面与管理面核算**：
+   - **数据面**：汇总全网 `nics.data.ports > 0` 需求口数 $P_{\text{data}}$。支持四种形态：`dedicated`（独立二层 Spine-Leaf）、`single_tier`（单层 M-LAG）、`converged`（与业务面融合）、**`none`（不建独立数据面 · 全量存储入参）**。当 `storagePlaneMode === 'none'` 或 `autoHideEmptyDataPlane !== false && P_data === 0 && N_data_leaf === 0` 时，数据面状态标记为 `全量入参免建` 且画布自动隐藏数据面泳道。
+   - **业务面**：自动合并 GPU 池、CPU 池、**高性能入参存储池**与**数据面常规存储池**的全部业务网口（强制偶数 ToR M-LAG 校验）。
+   - **管理面**：自动汇总**全量服务器/双存储池 BMC 口 + 全网所有交换机（含新增 `Param-Sto-Leaf`）/防火墙/路由器的带外 Mgmt 口**，精确核算 OOB ToR 容量。
 
 ---
 
@@ -295,7 +346,7 @@ flowchart TB
 | :--- | :--- | :--- |
 | **交付形态** | 单文件独立 HTML（Single-File `.html`） | 无需安装 Node/Python 环境、无需启动本地服务，拷贝到任意内网电脑双击即用 |
 | **UI 与样式** | 原生 HTML5 + CSS3（CSS Variables 主题系统）+ 原生 ES6 Module | 零运行时框架体积负担，毫秒级冷启动，内置浅色工程图纸风与深色科技大屏风两套 CSS 变量主题 |
-| **拓扑渲染引擎** | **自研参数化确定性 SVG 渲染引擎** | 相比 Canvas 库（放大失真、不可二次编辑）或通用图库（G6/Cytoscape 自动布局不符合网络架构师审美的横平竖直规范），原生 SVG 生成器可精确控制每一个机架框、设备图标、端口徽标、M-LAG 环及正交折线，且天然支持无损 SVG 导出 |
+| **拓扑渲染引擎** | **自研参数化确定性 SVG 渲染引擎** | 原生 SVG 生成器精确控制每一个分区泳道、双子池 Leaf 卡片、端口徽标、M-LAG 环及五轨正交折线，天然支持无损 SVG 导出 |
 | **交互控制** | 原生 SVG ViewBox 缩放平移控制器 + 悬停链路高亮（Hover Path Tracing） | 支持鼠标滚轮以光标为中心无级缩放、拖拽平移、适应画布（Fit View）、点击平面过滤及节点详情浮窗 |
 | **导出管线** | SVG 序列化 + Offscreen Canvas 高倍光栅化（PNG）+ `.drawio` mxGraph XML 转换器 | 全部基于浏览器原生 `Blob`、`XMLSerializer` 与 `HTMLCanvasElement` API，100% 离线完成导出 |
 
@@ -304,32 +355,31 @@ flowchart TB
 ```mermaid
 flowchart LR
     subgraph UILayer["交互视图层 (UI Layer)"]
-        LeftPanel["左侧：参数录入与款型配置面板"]
-        TopBar["顶部：预设模板 / 展示粒度 / 平面开关 / 导出栏"]
+        LeftPanel["左侧：服务器/双存储池与五平面配置面板"]
+        TopBar["顶部：6套预设 / 展示粒度 / 平面开关 / 导出栏"]
         CanvasViewport["中间：可缩放交互式 SVG 拓扑画布"]
         BottomDrawer["底部可折叠：端口占用校验与光模块 BOM 表"]
     end
 
-    subgraph CoreEngine["核心计算与编译层 (Topology Engine)"]
-        StateStore["响应式配置状态机 (State Store)"]
-        Validator["端口核算、收敛比与智能配平器 (Port & BOM Calculator)"]
-        GraphBuilder["逻辑拓扑编译器 (Logical Graph Compiler)"]
-        LayoutEngine["分区泳道确定性布局引擎 (Zone-Tier Layout Engine)"]
+    subgraph CoreEngine["核心计算与布局层 (Topology Engine)"]
+        StateStore["响应式配置状态机 (main.js)"]
+        Validator["端口核算、收敛比与智能配平器 (validator.js)"]
+        LayoutEngine["分区泳道与双子池确定性布局引擎 (layout-engine.js)"]
     end
 
     subgraph OutputLayer["渲染与多格式导出层 (Render & Export)"]
-        SVGRenderer["矢量图元与正交连线渲染器 (SVG DOM)"]
-        PNGExporter["超清 PNG 导出器 (2x/4x Canvas)"]
-        DrawioExporter["Draw.io (.drawio XML) 映射导出器"]
-        BOMExporter["JSON 存档 / CSV 物料表导出器"]
+        SVGRenderer["矢量图元与五轨正交连线渲染器 (svg-renderer.js)"]
+        PNGExporter["超清 PNG/SVG 导出器 (export-image.js)"]
+        DrawioExporter["Draw.io (.drawio XML) 映射导出器 (export-drawio.js)"]
+        BOMExporter["JSON 存档 / CSV 物料表导出器 (export-bom.js)"]
     end
 
     LeftPanel --> StateStore
     TopBar --> StateStore
     StateStore --> Validator
     Validator --> BottomDrawer
-    StateStore --> GraphBuilder
-    GraphBuilder --> LayoutEngine
+    StateStore --> LayoutEngine
+    Validator --> LayoutEngine
     LayoutEngine --> SVGRenderer
     SVGRenderer --> CanvasViewport
     SVGRenderer --> PNGExporter
@@ -337,112 +387,159 @@ flowchart LR
     Validator --> BOMExporter
 ```
 
-### 5.3 模块职责细分（模块化源码 -> 单文件构建演进策略）
-
-为了兼顾**后续长期代码演进的可维护性**与**最终单 HTML 离线交付的便捷性**，工程目录规划如下：
+### 5.3 工程目录结构（模块化源码 -> 单文件构建）
 
 ```text
 aidc-topology-designer/
+├── AGENTS.md                     # Carbon × Neon 双模型协作规范
 ├── DESIGN.md                     # 本顶层架构与演进指导文档
 ├── dist/
 │   └── aidc-topology-tool.html   # 构建产出的单文件纯离线可执行网页（交付物）
 ├── scripts/
 │   └── bundle-single-html.mjs    # 零依赖打包脚本：将 src/ 下 CSS+JS 内联编译为单 HTML
-└── src/
-    ├── index.html                # 页面骨架模板
-    ├── styles/
-    │   ├── main.css              # 工作台三栏布局与表单组件样式
-    │   └── themes.css            # 浅色标书主题 / 深色汇报主题及打印样式
-    ├── data/
-    │   ├── device-catalog.js     # 服务器、交换机、安全设备预设款型库
-    │   └── presets.js            # 8台 / 64台 / 128台 / 512台典型集群快速预设方案
-    ├── engine/
-    │   ├── validator.js          # 端口容量校验、收敛比计算、自动推算配平、BOM线缆统计
-    │   ├── graph-compiler.js     # 根据配置与折叠模式生成分区、代表节点、聚合连线逻辑模型
-    │   └── layout-engine.js      # 计算五大分区包围盒、设备精确(x,y)坐标、正交走廊与连线路径
-    ├── render/
-    │   ├── svg-icons.js          # 内置精致矢量网络设备图元（GPU服务器、框式核心、Leaf、FW、Router、云）
-    │   ├── svg-renderer.js       # 渲染分区框、设备卡片、M-LAG标识、束线、标题栏与图例
-    │   └── viewport.js           # 画布平移、缩放、悬停上下游高亮交互控制
-    └── export/
-        ├── export-image.js       # 独立内联样式 SVG 导出与 2x/4x 高清 PNG 导出
-        ├── export-drawio.js      # 将坐标与图元导出为标准 mxGraph (.drawio) XML 格式
-        └── export-bom.js         # JSON 配置导入导出与设备/光模块 BOM CSV 导出
+├── src/
+│   ├── index.html                # 页面骨架模板
+│   ├── main.js                   # 状态管理、左侧三标签表单与全局交互控制器
+│   ├── styles/
+│   │   ├── main.css              # 工作台三栏布局与表单组件样式
+│   │   └── themes.css            # 浅色标书主题 / 深色汇报主题及平面色板变量
+│   ├── data/
+│   │   ├── device-catalog.js     # 服务器（含入参全闪存储）、交换机、安全设备预设款型库
+│   │   └── presets.js            # 6 套典型集群快速预设方案（含双存储池与全量入参预设）
+│   ├── engine/
+│   │   ├── validator.js          # 端口容量校验、入参存储分池/混插核算、智能配平、BOM统计
+│   │   └── layout-engine.js      # 计算五大分区包围盒、双Leaf子池坐标、五轨走廊与连线路径
+│   ├── render/
+│   │   ├── svg-icons.js          # 内置精致矢量网络设备图元（含高性能入参存储专属图标）
+│   │   ├── svg-renderer.js       # 渲染分区框、设备卡片、M-LAG标识、束线、标题栏与图例
+│   │   └── viewport.js           # 画布平移、缩放、悬停上下游高亮交互控制
+│   └── export/
+│       ├── export-image.js       # 独立内联样式 SVG 导出与 2x/4x 高清 PNG 导出
+│       ├── export-drawio.js      # 将坐标与图元导出为标准 mxGraph (.drawio) XML 格式
+│       └── export-bom.js         # JSON 配置导入导出与设备/光模块 BOM CSV 导出
+└── tests/
+    └── verify.mjs                # 全预设×全粒度几何防重叠/防越界、XML 1.0、配平与导出回归套件
 ```
 
 ---
 
 ## 六、 用户界面与交互工作流设计
 
-### 6.1 三栏式工程工作台原型
+### 6.1 三栏式工程工作台规范
 
 1. **顶部全局工具栏（Header Bar）**
-   - **左侧**：项目名称可编辑输入框、快速场景预设下拉框（`小型64卡` / `中型512卡` / `大型1024卡` / `万卡三层Pod`）。
-   - **中部视图控制**：
-     - 展示粒度切换：`[全展开]` | `[首尾省略 (推荐)]` | `[叠卡聚合]`
-     - 平面显隐过滤胶囊（可多选组合导出局部专题图）：`[✓ 核心外网]` `[✓ 参数面]` `[✓ 数据面]` `[✓ 业务面]` `[✓ 管理面]`
-     - 主题切换：`[浅色标书风]` / `[深色大屏风]`
-   - **右侧导出组**：`[智能配平交换机]` 按钮、`[导入/导出 JSON]`、`[导出 BOM 表]`、`[导出 .drawio]`、`[导出 SVG]`、`[导出高清 PNG]`。
+   - **左侧**：快速场景预设下拉框（涵盖传统五平面、**千卡双存储池（入参+入数）**、**256卡全量存储入参（无独立数据面）** 等 6 套样板）。
+   - **中部视图控制**：展示粒度切换（`[全展开]` | `[首尾省略]` | `[叠卡聚合]`）、平面显隐过滤胶囊、主题切换。
+   - **右侧动作组**：`[⚡ 智能配平交换机]` 按钮（支持同步推算 `Param-Sto-Leaf` 与共享 `Param-Spine`）、多格式离线导出菜单。
 
-2. **左侧折叠手风琴配置面板（Input Inspector，宽 `360px`，可收起）**
+2. **左侧折叠配置面板（Input Inspector）**
    - **Tab 1：服务器与存储规模**
-     - 支持添加多组 GPU 服务器、CPU 服务器、存储节点；选择预设款型或展开微调单机各平面网卡数与速率（如 `8×400G + 2×200G + 2×25G + 1×1G`）。
+     - 节点分类新增 **`高性能入参存储节点 (param_storage)`**（配专属靛青色角标 `入参存储池`），与 `数据面存储节点 (storage_node)` 可同时存在或单独配置。
+     - 当节点为 `param_storage` 时，参数面网卡输入格高亮提示 `入参 RDMA 网卡（口数 × 速率）`。
    - **Tab 2：五大网络平面交换机配置**
-     - 按「核心与外网出口」「参数面」「数据面」「业务面」「管理面」五个折叠卡片组织。
-     - 每个平面直观配置 Spine / Leaf（或 Core / Agg / ToR）的款型、台数、单台上下行端口划分；标题右侧实时显示状态灯（绿色 `端口充足 1:1` / 红色 `下行缺口 16 口`）。
+     - **「二、参数面（RDMA 计算与入参存储网）」卡片**：
+       - 新增 **「存储入参接入模式」** 下拉框：`独立参数面存储 Leaf 分池 (Param-Sto-Leaf，推荐)` / `与计算 Leaf 混插合用`。
+       - 当处于 `dedicated` 分池模式时，在计算 Leaf 下方展示 **「参数面存储 Leaf (`Param-Sto-Leaf`)」** 配置区（支持独立套用参数面交换机预设款型、配置台数、下行口数、上行口数、速率及 `M-LAG 双归标识` 开关；当入参存储需求为 0 且台数为 0 时可紧凑显示提示）。
+     - **「三、数据面（高速存储网）」卡片**：
+       - 存储网架构形态下拉框升级为 4 项：`独立二层存储网 (Spine-Leaf)` / `独立单层存储交换机 (M-LAG)` / `与业务面融合部署` / **`不建独立数据面（全量存储入参）`**。
    - **Tab 3：架构参数与图纸样式**
-     - 参数面组网模式（标准二层 Spine-Leaf / 8轨 Rail-Optimized / 三层多 Pod）、存储面模式（独立 / 与业务融合）、管理面连线风格（正交虚线母线 / 轻量化徽标）、连线标签显隐开关、图纸标题栏信息定制。
-
-3. **主画布与底部 BOM 抽屉（Main Viewport & Summary Drawer）**
-   - 输入任意数字或切换款型时，主画布在 `< 16ms` 内实时重算并平滑更新拓扑图。
-   - 鼠标悬停在任一交换机或服务器组上时，其余无关链路半透明淡出，**高亮该节点关联的所有平面上下游链路**，并弹出端口分配明细卡片（如：`单台 Leaf 下接 32 台 GPU 服务器 Rail-1 口，上联 16 台 Spine 各 2×400GE`）。
-   - 底部可展开「端口核算与物料清单（BOM）面板」，自动列出全网交换机汇总、光模块/DAC/AOC 线缆分速率预估数量表。
+     - 新增勾选开关：`当数据面端口需求为 0 时自动收起数据面泳道`（默认开启 `autoHideEmptyDataPlane: true`）。
 
 ---
 
 ## 七、 关键设备图元与视觉细节规范
 
-为确保导出的拓扑图具备媲美专业售前架构师手工精绘的质感，内置一套标准化矢量 SVG 图元组件库：
-
-- **交换机卡片（Switch Node）**：圆角矩形底板 + 左侧标准交换机交叉箭头矢量图标 + 主标题（设备角色与编号，如 `Param-Leaf #01`）+ 副标题（具体款型，如 `64×400GE`）+ 底部端口利用进度条微件。
-- **GPU 智算服务器卡片（AI Server Node）**：加宽机架式服务器矢量图元，顶部排列四个彩色网卡锚点端子（蓝=参数口 `8×400G`、青=数据口 `2×200G`、紫=业务口 `2×25G`、灰=BMC `1G`），连线精准吸附至对应颜色的网卡端子，杜绝混线歧义。
-- **核心与边界安全图元**：内置云朵（外网/专线）、圆形十字箭头（出口路由器）、砖墙盾牌（防火墙 FW）、分流天平（负载均衡 LB）、双层立体框式交换机（核心交换机）专属矢量图标。
+- **参数面双子池交换机卡片（`Param-Leaf` vs `Param-Sto-Leaf`）**：
+  - `Param-Leaf`（计算子池）：保持科技蓝（`#1D4ED8` / `#38BDF8`）左边框与标题；
+  - `Param-Sto-Leaf`（入参存储子池）：采用**冰川靛青 / 电光靛蓝**（`#0284C7` / `#818CF8`）左边框、存储交换机专属图标或标签（如 `Param-Sto-Leaf #01`）与独立端口利用进度条；两子池上方绘制轻量分池导引胶囊（`计算 Leaf 池` | `入参存储 Leaf 池`）。
+- **高性能入参存储节点卡片（`param_storage`）**：
+  - 采用专属高速全闪阵列矢量图标（`param_storage`：NVMe 多层闪存柱 + 高速闪电/RDMA 标识），卡片外框与右上角数量胶囊使用 `param_sto` 靛青主色高亮；
+  - 顶部网卡锚点端子将参数口渲染为加宽 **`[入参]`** 靛青端子（宽 `26px`，文字 `入参`），底部网卡胶囊显示 `入参: 4×400G`，与 GPU 节点的蓝色 `[参]` 端子直观区分。
 
 ---
 
 ## 八、 分阶段演进路线图（Evolution Roadmap）
 
-为保障快速落地并持续迭代，项目按三个阶段稳步推进：
-
 ```mermaid
 flowchart LR
-    P1["Phase 1 (MVP v1.0): 核心五平面拓扑生成 + 端口校验 + SVG/PNG/JSON导出"] --> P2["Phase 2 (v1.5): Draw.io可编辑导出 + 智能配平 + 光模块线缆BOM详表"]
-    P2 --> P3["Phase 3 (v2.0): 机房机柜落位图联动 + 端口级连线矩阵表(Port Mapping Excel)导出"]
+    P1["Phase 1 (v1.0 ✅): 五平面确定性拓扑 + 校验配平 + SVG/PNG/JSON"] --> P2["Phase 2 (v1.5~v1.6 🚀): Draw.io/BOM导出 + 高性能存储直入参数面架构"]
+    P2 --> P3["Phase 3 (v2.0): 机柜落位视图联动 + 端口级布线矩阵表导出"]
 ```
 
 ### Phase 1：MVP 核心可用版（v1.0 — ✅ 已完成）
-- [x] 建立模块化源码工程与一键编译单文件 `aidc-topology-tool.html` 打包流水线。
-- [x] 完整实现五大架构域（核心汇聚接外网、参数面、数据面、业务面、管理面）与南向三大资源池（GPU、CPU、存储）的参数录入及预设款型库。
-- [x] 实现确定性分区泳道布局引擎，支持 **全展开 / 首尾省略（`#01...#N`）/ 叠卡聚合** 三种粒度与 **浅色标书 / 深色大屏** 双主题。
-- [x] 实现各平面端口容量实时校验、收敛比自动计算及「按服务器规模一键自动配平交换机数量」。
-- [x] 实现交互式缩放平移、平面显隐过滤、悬停链路追踪，以及 **高清 PNG（2x/4x）、无损矢量 SVG、JSON 方案存档** 离线导出。
+- [x] 单文件离线打包流水线、五大架构域、三级展示粒度、双主题、端口校验与 SVG/PNG/JSON 导出。
 
-### Phase 2：工程深化与生态互通版（v1.5 — 部分已提前纳入 v1.0）
-- [x] **Draw.io (`.drawio`) 原生文件导出**：将布局引擎产出的分区框、设备节点与正交连线映射为标准 `mxGraphModel` XML，支持网络工程师导入离线版 Draw.io / Visio 进行个性化微调。
-- [x] **光模块与线缆 BOM 自动估算器**：自动生成全网硬件设备、光模块与高速线缆分速率估算清单并支持导出 CSV。
-- [ ] **多类型异构算力池混部深度支持**：支持同一集群内同时存在“训推旗舰 8×400G 池”与“推理 4×200G 池”分别挂载不同 Pod 或共享 Spine 的独立拓扑子区表达。
+### Phase 2：工程深化与生态互通版（v1.5 ~ v1.6）
+- [x] **Draw.io (`.drawio`) 原生文件导出**与**光模块/线缆 BOM CSV 导出**。
+- [ ] **高性能存储直入参数面（存储入参，v1.6 当前迭代）**：支持独立 `Param-Sto-Leaf` 分池与计算 Leaf 混插双模式、双存储池（入参全闪池 + 数据面容量池）共存、零数据面自动收起及五轨正交专属靛青链路表达。
+- [ ] **多类型异构算力池混部深度支持**：支持训推旗舰池与推理池分 Pod 挂载表达。
 
 ### Phase 3：施工交付级增强版（v2.0）
-- [ ] **端口级点对点连线表（Port-to-Port Cable Matrix）生成**：不仅输出架构拓扑图，还能按 Rail 规则与 M-LAG 规则一键导出施工布线级 CSV（如 `GPU-Srv-001 NIC-Param-01 <---> Param-Leaf-01 Port-1/0/1`）。
-- [ ] **高密机柜布局视图（Rack Elevation View）切换**：结合单机功耗（如 GPU 服务器 `6.5kW~10kW`）与机柜 U 位约束，辅助生成算力机柜与网络核心列头柜（EoR / MoR）物理排布示意图。
-- [ ] **自定义厂商设备图标包与企业 Logo 水印配置**：支持离线上传企业角标用于标书正式交付。
+- [ ] **端口级点对点连线表（Port-to-Port Cable Matrix）生成**。
+- [ ] **高密机柜布局视图（Rack Elevation View）切换**与企业角标水印配置。
 
 ---
 
-## 九、 待确认设计决策点（供下一阶段编码对齐）
+## 九、 「高性能存储直入参数面（存储入参）」模块级实施与验收规范（Carbon → Neon 交付契约）
 
-在基于本设计文档正式启动 **Phase 1 (v1.0) 单文件离线网页** 编码前，可按默认最佳实践直接推进，或根据您的偏好微调以下细节：
+本章节为 **Carbon** 输出的精确工程设计契约，供 **Neon** 实施 `src/` 编码与扩展 [`tests/verify.mjs`](./tests/verify.mjs) 自动化测试。
 
-1. **厂商款型命名倾向**：预设库默认采用**“通用规格 + 可选主流国产/国际型号别名”**（例如 `64×400GE 无损交换机` 并支持下拉选择或手填具体型号如 `CE9860 / S9825 / SN5600`），是否需要内置特定品牌（如华为、新华三、锐捷、中兴、NVIDIA）的专属型号字典？
-2. **数据面（存储网）默认形态**：默认开启独立数据面（Storage Spine-Leaf），同时提供开关切换为“仅单层 Storage Leaf”或“与业务面融合”，是否符合您常见的智算中心交付场景？
-3. **默认视觉主题**：默认打开时采用**白底浅色工程标书风格**（方便直接截图或导出插入 Word/PPT 方案书），顶部保留一键切换深色科技风按钮。
+### 9.1 布局几何与防越界硬约束（[`src/engine/layout-engine.js`](./src/engine/layout-engine.js)）
+
+1. **参数面底层双子池同行并列算法（Peer Leaf Sub-Pools）**：
+   - 当 `visible.param` 为真且 `policy.paramStorageMode !== 'shared'` 且 `Number(net.paramPlane?.storageLeaf?.count) > 0` 时，参数面底层（Leaf 层）拆分为左右两个同高度（`y` 与 `cardH` 相同）并列子池：
+     - 左子池 `calcLeaf`（`roleKey: 'leaf'`, `title: 'Param-Leaf'`）；当右子池存在时，`makeDisplaySlots` 传入 `compactRepresentative: true`，使首尾省略模式呈现对称 2 卡 + 省略胶囊（`Rail-1 #01 ··· 共N台 ··· Rail-8 #N`），避免单行过宽。
+     - 右子池 `stoLeaf`（`roleKey: 'sto_leaf'`, `title: 'Param-Sto-Leaf'`, **`plane: 'param'`, `subPlane: 'param_sto'`**）；支持 `showMlag: net.paramPlane.storageLeaf.mlag !== false && count >= 2`。
+     - **关键属性约束**：`Param-Sto-Leaf` 节点与省略胶囊的 `plane` 字段**必须保持为 `'param'`**（以严格归属 `zone_param` 泳道包围盒，通过 `zoneByPlane` 越界断言），同时附加 `subPlane: 'param_sto'` 供渲染器与 `.drawio` 导出器识别冰川靛青色系。
+   - **最小宽度精确累加**：设左右子池最小行宽分别为 $W_{\text{calc}} = \text{calcRowMinWidth}(\text{slots}_{\text{calc}}, \text{minCardW}, \text{ellipsisW}, \text{gap}_{\text{calc}}, 0)$ 与 $W_{\text{sto}} = \text{calcRowMinWidth}(\text{slots}_{\text{sto}}, \text{minCardW}, \text{ellipsisW}, \text{gap}_{\text{sto}}, 0)$，子池间距 $\text{subPoolGap} = 28\text{px}$，两侧内边距 $2 \times 18 = 36\text{px}$，则双子池行最小所需宽度为：
+     $$W_{\text{leaf\_row}} = W_{\text{calc}} + \text{subPoolGap} + W_{\text{sto}} + 36$$
+     `requiredPlaneWidths.param` 取 $\max(\text{minBaseW}, W_{\text{core}}, W_{\text{spine}}, W_{\text{leaf\_row}})$，确保任何展示粒度下卡片宽度 $\ge \text{minCardW}$ 且 100% 位于 `[zone.x + 16, zone.x + zone.w - 16]` 安全区内，左右子池间距恒 $\ge 28\text{px}$ 绝不重叠。
+   - **双子池上联 `Param-Spine`**：`calcLeaf` 节点群与 `stoLeaf` 节点群均作为 Leaf 层节点与上方 `Param-Spine` 生成 Clos 交叉束线或 Bus 汇流母线；其中连向 `stoLeaf` 的上联线标记 `plane: 'param', subPlane: 'param_sto'`，直观体现入参存储流经 `Param-Sto-Leaf -> Param-Spine -> Param-Leaf -> GPU` 的无损交换路径。
+   - **子池分界导引（可选轻量装饰）**：在左右子池之间的 `subPoolGap` 中点绘制一条柔和垂直虚线分隔线（不计入节点碰撞框），并在子池上方 `y - 13`（需确保 `y >= zone.y + 48` 不触碰泳道顶栏 `zone.y + 34`）或连线标签中清晰标识。
+
+2. **五轨正交汇流走廊（5-Lane Horizontal Bus Corridor）**：
+   - 当存在入参存储节点（即存在 `(category === 'param_storage' || category === 'storage_node') && nics.param.ports > 0` 的活跃服务器节点）时，正交走廊高度扩展为 `corridorH = 88`，五条平行水平轨道 Y 坐标固定为：
+     - `biz`: `corridorTopY + 10`
+     - `param`: `corridorTopY + 24`（仅连接 `Param-Leaf` ↔ 非存储类算力节点的 `[参]` 锚点）
+     - `param_sto`: `corridorTopY + 38`（当 `paramStorageMode === 'dedicated'` 且 `stoLeafNodes.length > 0` 时连接 `Param-Sto-Leaf`，否则在 `shared` 模式下连接 `Param-Leaf` ↔ 入参存储节点的 `[入参]` 锚点，连线与母线均标记 `plane: 'param', subPlane: 'param_sto'`）
+     - `data`: `corridorTopY + 52`
+     - `mgmt`: `corridorTopY + 66`
+   - 当不存在入参存储节点时，保持原 4 轨紧凑高度 `corridorH = 74` 零视觉变化。
+
+3. **南向资源池排序与数据面自动收起**：
+   - 南向资源池横向排序权重更新为：`{ cpu_server: 1, gpu_server: 2, param_storage: 3, storage_node: 4, ops_node: 5 }`；卡片宽度权重：`gpu_server` 为 `2.1`，`param_storage` 为 `1.3`，其余为 `1.15`。
+   - 数据面泳道显隐条件：`const showDataZone = visible.data && policy.storagePlaneMode !== 'converged' && policy.storagePlaneMode !== 'none' && !(policy.autoHideEmptyDataPlane !== false && summary.planeStatus.data.reqPorts === 0 && Number(net.dataPlane?.leaf?.count || 0) === 0);`。
+
+### 9.2 各模块改动清单
+
+| 目标模块 | 核心职责与改动要点 |
+| :--- | :--- |
+| [`src/data/device-catalog.js`](./src/data/device-catalog.js) | `SERVER_TEMPLATES` 新增 400G/200G `param_storage` 高性能入参全闪存储模板；`CATEGORY_META` 新增 `param_storage: { label: '高性能入参存储节点', short: '入参存储池' }` |
+| [`src/data/presets.js`](./src/data/presets.js) | 新增 `all_in_param_256gpu`（全量存储入参·无独立数据面）与 `param_sto_1024gpu`（千卡双存储池·独立 `Param-Sto-Leaf`）；同步更新 [`src/index.html`](./src/index.html) 顶部 `#presetSelect` 选项 |
+| [`src/engine/validator.js`](./src/engine/validator.js) | 拆分 `reqParamCalcPorts` 与 `reqParamStoPorts`；支持 `paramStorageMode` (`dedicated` / `shared`) 与 `storagePlaneMode: 'none'`；计算 `Param-Sto-Leaf` 利用率、偶数校验、共享 Spine 联合收敛比、OOB 端口汇总、BOM 设备与线缆分项；升级 `autoBalanceSwitches` 自动配平 `storageLeaf` 与联合 `spine` |
+| [`src/engine/layout-engine.js`](./src/engine/layout-engine.js) | 实现参数面底层 `Param-Leaf` + `Param-Sto-Leaf` 双子池同行布局、五轨正交走廊 `param_sto` 专轨路由、南向资源池 5 类排序及零数据面自动收起 |
+| [`src/render/svg-icons.js`](./src/render/svg-icons.js) | 新增 `param_storage` 高性能全闪入参存储图标（全闪阵列 + RDMA 闪电/加速标识） |
+| [`src/render/svg-renderer.js`](./src/render/svg-renderer.js) | `getThemePalette` 新增 `param_sto` 靛青色板（浅色 `#0284c7` / 深色 `#818cf8`）；节点与连线支持 `subPlane === 'param_sto'` 着色；入参存储服务器渲染 `[入参]` 端子与 `入参: N×MG` 胶囊；存在入参链路时图例栏自动展示 `入参存储直通链路` 色标 |
+| [`src/export/export-drawio.js`](./src/export/export-drawio.js) | `PLANE_STYLES` 新增 `param_sto` 样式映射；导出节点与连线时优先读取 `subPlane || plane` 并以 `${src}->${tgt}_${l.subPlane \|\| l.plane}` 去重，确保 `.drawio` 完整保留入参存储色系与拓扑连线 |
+| [`src/main.js`](./src/main.js) & [`src/styles/`](./src/styles/) | Tab 1 支持选择 `param_storage` 分类与高亮入参网卡提示；Tab 2 参数面卡片新增 `存储入参接入模式` 与 `Param-Sto-Leaf` 配置区，数据面卡片新增 `不建独立数据面（全量存储入参）`；Tab 3 新增零数据面自动收起开关；导入旧版 JSON 时安全补齐默认字段 |
+
+### 9.3 自动化测试准入标准（[`tests/verify.mjs`](./tests/verify.mjs) 必测矩阵）
+
+Neon 提交代码前必须扩展 `tests/verify.mjs` 并确保 `npm run build && npm test` 100% 通过：
+
+1. **全量预设 × 全展示粒度几何与 XML 校验（6 套预设 × 3 种粒度 = 18 种组合）**：
+   - 所有 18 种组合生成的 SVG 100% 通过 Python `xml.etree.ElementTree.fromstring` 严格 XML 1.0 校验；
+   - `clipPath` 数量严格等于 `layout.nodes.length`；
+   - 所有泳道之间**零重叠**，所有交换机/服务器节点与省略胶囊（含 `Param-Sto-Leaf` 双子池卡片与省略胶囊）**零重叠、零越界**。
+2. **分池模式（`dedicated`）拓扑与路由专项断言**：
+   - 加载 `param_sto_1024gpu` 预设时，`zone_param` 内同时生成 `roleKey === 'leaf'`（`Param-Leaf`）与 `roleKey === 'sto_leaf'`（`Param-Sto-Leaf`）两类节点，且处于同一水平高度层级、互不重叠，均与 `Param-Spine` 存在上联连线；
+   - 正交走廊同时生成 `bus_param` 与 `bus_param_sto` 两条独立水平母线（Y 坐标不同），`GPU` 节点连入 `bus_param`，`param_storage` 节点连入 `bus_param_sto`。
+3. **混插模式（`shared`）切换断言**：
+   - 将 `param_sto_1024gpu` 切换为 `paramStorageMode = 'shared'` 并执行 `autoBalanceSwitches` 后，`storageLeaf.count === 0`，画布不渲染 `Param-Sto-Leaf` 节点，但 `param_storage` 节点仍通过 `bus_param_sto` 正交子轨道正确连入 `Param-Leaf`，且全网零端口缺口告警。
+4. **全量存储入参（零数据面自动收起）断言**：
+   - 加载 `all_in_param_256gpu`（或设置 `storagePlaneMode = 'none'` / 全网 `data.ports = 0`）时，`layout.zones` 中不包含 `zone_data`，`planeStatus.data.state === 'ok'`，其余四平面正常铺满画布且零越界。
+5. **智能配平与 Rail 独立校验断言**：
+   - 在 8 轨 `Rail-Optimized` 下配置 `64 台 8×400G GPU + 8 台 4×400G 入参存储`，执行 `autoBalanceSwitches` 后：计算 `Param-Leaf` 为 8 的整数倍（16 台），`Param-Sto-Leaf` 为偶数（2 台，合计 Leaf 18 台但**不误报** Rail 不整除告警），`Param-Spine` 按 `16×32 + 2×16 = 544` 口自动推算为 `10` 台（`64×400GE`），全网 `err` 级告警数为 `0`。
+6. **多格式导出完整性断言**：
+   - 对含存储入参的拓扑执行 `.drawio`、BOM CSV、JSON 导出，验证 `.drawio` XML 合法且包含 `Param-Sto-Leaf` 与入参存储节点，BOM CSV 包含 `参数面存储 Leaf` 设备行与 `高性能存储入参` 光模块线缆统计行。
+
