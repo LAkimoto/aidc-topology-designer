@@ -159,3 +159,23 @@ export const CATEGORY_META = {
   storage_node:  { label: '数据面存储节点',    short: '存储集群' },
   ops_node:      { label: '运维管控节点',      short: '运维集群' }
 };
+
+/**
+ * 7 档线缆速率规格视觉编码字典（颜色 + 虚实线型 + 线宽阶梯，唯一事实来源）
+ */
+export const CABLE_SPEED_SPECS = [
+  { tier: '800G', minGbps: 800, label: '800GE 双实线', light: '#be123c', dark: '#fb7185', width: 4.8,  double: true,  dash: '',        drawioWidth: 1.5 },
+  { tier: '400G', minGbps: 400, label: '400GE 粗实线', light: '#1d4ed8', dark: '#38bdf8', width: 2.8,  double: false, dash: '',        drawioWidth: 2.8 },
+  { tier: '200G', minGbps: 200, label: '200GE 中实线', light: '#0d9488', dark: '#2dd4bf', width: 2.3,  double: false, dash: '',        drawioWidth: 2.3 },
+  { tier: '100G', minGbps: 100, label: '100GE 长虚线', light: '#c2410c', dark: '#fb923c', width: 2.0,  double: false, dash: '12,4',    drawioWidth: 2.0 },
+  { tier: '25G',  minGbps: 25,  label: '25GE 点划线',  light: '#7c3aed', dark: '#a78bfa', width: 1.8,  double: false, dash: '8,3,2,3', drawioWidth: 1.8 },
+  { tier: '10G',  minGbps: 10,  label: '10GE 短虚线',  light: '#b45309', dark: '#fbbf24', width: 1.5,  double: false, dash: '5,3',     drawioWidth: 1.5 },
+  { tier: '1G',   minGbps: 0,   label: '1GE 细点线',   light: '#64748b', dark: '#94a3b8', width: 1.25, double: false, dash: '2,3',     drawioWidth: 1.25 }
+];
+
+export function getCableSpeedStyle(speedGbps, theme = 'light') {
+  const s = Number(speedGbps);
+  const valid = Number.isFinite(s) && s > 0 ? s : 1;
+  const spec = CABLE_SPEED_SPECS.find((item) => valid >= item.minGbps) || CABLE_SPEED_SPECS[CABLE_SPEED_SPECS.length - 1];
+  return { ...spec, color: theme === 'dark' ? spec.dark : spec.light };
+}

@@ -179,6 +179,7 @@ export function buildTopologyLayout(config, summary) {
       maxExpanded: 3,
       compactRepresentative: true,
       utilPct: summary.planeStatus.biz.utilPct,
+      uplinkSpeedGbps: Number(net.bizPlane?.leaf?.uplinkSpeed) || 100,
       uplinkLabel: `${net.bizPlane?.leaf?.uplinkPorts || 8}×${net.bizPlane?.leaf?.uplinkSpeed || 100}GE`,
       detail: `下行 ${net.bizPlane?.leaf?.downlinkPorts}×${net.bizPlane?.leaf?.downlinkSpeed}GE，端口利用率 ${summary.planeStatus.biz.utilPct}%`
     });
@@ -206,6 +207,7 @@ export function buildTopologyLayout(config, summary) {
       });
     }
     if (Number(net.paramPlane?.spine?.count) > 0) {
+      const spineUpSpeed = Number(net.paramPlane.core?.speedGbps) || Number(net.paramPlane.spine.speedGbps) || 400;
       tiers.push({
         roleKey: 'spine',
         title: 'Param-Spine',
@@ -214,11 +216,13 @@ export function buildTopologyLayout(config, summary) {
         count: net.paramPlane.spine.count,
         maxExpanded: 4,
         compactRepresentative: true,
-        uplinkLabel: `${net.paramPlane.core?.speedGbps || net.paramPlane.spine.speedGbps}GE Clos`,
+        uplinkSpeedGbps: spineUpSpeed,
+        uplinkLabel: `${spineUpSpeed}GE Clos`,
         detail: `${net.paramPlane.spine.ports}×${net.paramPlane.spine.speedGbps}GE 无阻塞核心`
       });
     }
 
+    const calcLeafSpeed = Number(net.paramPlane?.leaf?.speedGbps) || 400;
     const calcLeafSpec = {
       roleKey: 'leaf',
       title: 'Param-Leaf',
@@ -229,13 +233,15 @@ export function buildTopologyLayout(config, summary) {
       maxExpanded: 4,
       compactRepresentative: hasParamStoLeaf,
       utilPct: hasParamStoLeaf ? summary.planeStatus.param.calcUtilPct : summary.planeStatus.param.utilPct,
-      uplinkLabel: `${net.paramPlane?.leaf?.uplinkPorts || 32}×${net.paramPlane?.leaf?.speedGbps || 400}GE RoCEv2`,
-      detail: `下行 ${net.paramPlane?.leaf?.downlinkPorts}×${net.paramPlane?.leaf?.speedGbps}GE · 收敛比 ${summary.planeStatus.param.ratio}`
+      uplinkSpeedGbps: calcLeafSpeed,
+      uplinkLabel: `${net.paramPlane?.leaf?.uplinkPorts || 32}×${calcLeafSpeed}GE RoCEv2`,
+      detail: `下行 ${net.paramPlane?.leaf?.downlinkPorts}×${calcLeafSpeed}GE · 收敛比 ${summary.planeStatus.param.ratio}`
     };
 
     if (hasParamStoLeaf) {
       const stoCfg = net.paramPlane.storageLeaf;
       const stoCount = Number(stoCfg.count) || 0;
+      const stoLeafSpeed = Number(stoCfg.speedGbps) || calcLeafSpeed;
       const stoLeafSpec = {
         roleKey: 'sto_leaf',
         subPlane: 'param_sto',
@@ -248,8 +254,9 @@ export function buildTopologyLayout(config, summary) {
         maxExpanded: 2,
         compactRepresentative: true,
         utilPct: summary.planeStatus.param.stoUtilPct,
-        uplinkLabel: `${stoCfg.uplinkPorts || 16}×${stoCfg.speedGbps || 400}GE 入参上联`,
-        detail: `入参存储专池：下行 ${stoCfg.downlinkPorts || 16}×${stoCfg.speedGbps || 400}GE · 利用率 ${summary.planeStatus.param.stoUtilPct}%`
+        uplinkSpeedGbps: stoLeafSpeed,
+        uplinkLabel: `${stoCfg.uplinkPorts || 16}×${stoLeafSpeed}GE 入参上联`,
+        detail: `入参存储专池：下行 ${stoCfg.downlinkPorts || 16}×${stoLeafSpeed}GE · 利用率 ${summary.planeStatus.param.stoUtilPct}%`
       };
       tiers.push({
         dualSubPools: true,
@@ -293,6 +300,7 @@ export function buildTopologyLayout(config, summary) {
         detail: `${net.dataPlane.spine.ports}×${net.dataPlane.spine.speedGbps}GE 高速存储核心`
       });
     }
+    const dataLeafSpeed = Number(net.dataPlane?.leaf?.speedGbps) || 200;
     tiers.push({
       roleKey: 'leaf',
       title: 'Sto-Leaf',
@@ -303,8 +311,9 @@ export function buildTopologyLayout(config, summary) {
       maxExpanded: 4,
       compactRepresentative: true,
       utilPct: summary.planeStatus.data.utilPct,
-      uplinkLabel: `${net.dataPlane?.leaf?.uplinkPorts || 16}×${net.dataPlane?.leaf?.speedGbps || 200}GE`,
-      detail: `下行 ${net.dataPlane?.leaf?.downlinkPorts}×${net.dataPlane?.leaf?.speedGbps}GE · 利用率 ${summary.planeStatus.data.utilPct}%`
+      uplinkSpeedGbps: dataLeafSpeed,
+      uplinkLabel: `${net.dataPlane?.leaf?.uplinkPorts || 16}×${dataLeafSpeed}GE`,
+      detail: `下行 ${net.dataPlane?.leaf?.downlinkPorts}×${dataLeafSpeed}GE · 利用率 ${summary.planeStatus.data.utilPct}%`
     });
     planeTierSpecs.data = {
       title: '四、数据面（高速并行存储网）',
@@ -330,6 +339,7 @@ export function buildTopologyLayout(config, summary) {
         detail: `${net.mgmtPlane.agg.downlinkPorts}×${net.mgmtPlane.agg.downlinkSpeed}GE 汇聚`
       });
     }
+    const mgmtLeafUpSpeed = Number(net.mgmtPlane?.leaf?.uplinkSpeed) || 10;
     tiers.push({
       roleKey: 'leaf',
       title: 'OOB-ToR',
@@ -339,7 +349,8 @@ export function buildTopologyLayout(config, summary) {
       maxExpanded: 2,
       compactRepresentative: true,
       utilPct: summary.planeStatus.mgmt.utilPct,
-      uplinkLabel: `${net.mgmtPlane?.leaf?.uplinkPorts || 4}×${net.mgmtPlane?.leaf?.uplinkSpeed || 10}GE`,
+      uplinkSpeedGbps: mgmtLeafUpSpeed,
+      uplinkLabel: `${net.mgmtPlane?.leaf?.uplinkPorts || 4}×${mgmtLeafUpSpeed}GE`,
       detail: `含服务器 BMC(${summary.planeStatus.mgmt.srvBmcPorts}) + 网元 Mgmt(${summary.planeStatus.mgmt.netMgmtPorts})`
     });
     planeTierSpecs.mgmt = {
@@ -554,16 +565,19 @@ export function buildTopologyLayout(config, summary) {
     for (let i = 0; i < positionedChain.length - 1; i++) {
       const a = positionedChain[i];
       const b = positionedChain[i + 1];
+      const coreLinkSpeed = b.bypass
+        ? (Number(wan.coreSwitches?.downlinkSpeed) || 100)
+        : (Number(wan.routers?.uplinkSpeed) || Number(wan.coreSwitches?.downlinkSpeed) || 100);
       links.push({
         id: `link_core_${i}`,
         plane: 'core',
+        speedGbps: coreLinkSpeed,
         fromId: a.id,
         toId: b.id,
         path: `M ${a.x + a.w} ${a.y + a.h / 2} L ${b.x} ${b.y + b.h / 2}`,
-        label: b.bypass ? '旁挂 2×100GE' : `${wan.routers?.uplinkSpeed || 100}GE`,
+        label: b.bypass ? `旁挂 2×${coreLinkSpeed}GE` : `${coreLinkSpeed}GE`,
         labelX: (a.x + a.w + b.x) / 2,
-        labelY: a.y + a.h / 2 - 8,
-        doubleLine: true
+        labelY: a.y + a.h / 2 - 8
       });
     }
 
@@ -609,6 +623,7 @@ export function buildTopologyLayout(config, summary) {
           stacked: item.kind === 'stacked',
           railLabel: item.railLabel,
           utilPct: tierSpec.utilPct,
+          uplinkSpeedGbps: tierSpec.uplinkSpeedGbps,
           x: item.x,
           y: item.y,
           w: item.w,
@@ -757,10 +772,12 @@ export function buildTopologyLayout(config, summary) {
         const allX = [...upper, ...lower].map((n) => n.x + n.w / 2);
         const minX = Math.min(...allX);
         const maxX = Math.max(...allX);
+        const busSpeed = Math.max(...lower.map((n) => Number(n.uplinkSpeedGbps) || 1), 1);
 
         links.push({
           id: `link_bus_${planeKey}_${t}`,
           plane: planeKey,
+          speedGbps: busSpeed,
           fromId: upper[0].id,
           toId: lower[0].id,
           relatedIds: [...upper.map((n) => n.id), ...lower.map((n) => n.id)],
@@ -775,6 +792,7 @@ export function buildTopologyLayout(config, summary) {
           links.push({
             id: `link_bus_u_${planeKey}_${t}_${i}`,
             plane: planeKey,
+            speedGbps: busSpeed,
             fromId: u.id,
             toId: lower[0].id,
             relatedIds: [u.id, ...lower.map((n) => n.id)],
@@ -787,6 +805,7 @@ export function buildTopologyLayout(config, summary) {
             id: `link_bus_l_${planeKey}_${t}_${i}`,
             plane: planeKey,
             subPlane: l.subPlane || undefined,
+            speedGbps: Number(l.uplinkSpeedGbps) || busSpeed,
             fromId: upper[0].id,
             toId: l.id,
             relatedIds: [l.id, ...upper.map((n) => n.id)],
@@ -817,13 +836,13 @@ export function buildTopologyLayout(config, summary) {
               id: `link_clos_${planeKey}_${t}_${ui}_${li}`,
               plane: planeKey,
               subPlane: l.subPlane || undefined,
+              speedGbps: Number(l.uplinkSpeedGbps) || 1,
               fromId: u.id,
               toId: l.id,
               path: `M ${x1} ${y1} L ${x2} ${y2}`,
               label: lbl,
               labelX: (x1 + x2) / 2,
-              labelY: (y1 + y2) / 2 - 5,
-              dashed: planeKey === 'mgmt'
+              labelY: (y1 + y2) / 2 - 5
             });
           });
         });
@@ -875,16 +894,20 @@ export function buildTopologyLayout(config, summary) {
     const northBusY = midY - 12;
 
     if (planeTopAnchors.biz.length > 0) {
+      const bizUpSpeed = (net.bizPlane?.agg?.enabled && Number(net.bizPlane.agg.count) > 0)
+        ? (Number(net.bizPlane.agg.speedGbps) || 100)
+        : (Number(net.bizPlane?.leaf?.uplinkSpeed) || 100);
       planeTopAnchors.biz.forEach((bNode, i) => {
         const bx = bNode.x + bNode.w / 2;
         const startX = coreMidX - 36 + i * 14;
         links.push({
           id: `link_core_to_biz_${i}`,
           plane: 'core',
+          speedGbps: bizUpSpeed,
           fromId: coreSw.id,
           toId: bNode.id,
           path: `M ${startX} ${coreBottomY} L ${startX} ${northBusY - 4} L ${bx} ${northBusY - 4} L ${bx} ${bNode.y}`,
-          label: i === 0 ? `${net.bizPlane?.agg?.enabled ? (net.bizPlane.agg.speedGbps || 100) : (net.bizPlane?.leaf?.uplinkSpeed || 100)}GE 业务上联` : '',
+          label: i === 0 ? `${bizUpSpeed}GE 业务上联` : '',
           labelX: (startX + bx) / 2,
           labelY: northBusY - 10
         });
@@ -892,17 +915,20 @@ export function buildTopologyLayout(config, summary) {
     }
 
     if (planeTopAnchors.mgmt.length > 0) {
+      const mgmtUpSpeed = (net.mgmtPlane?.agg?.enabled && Number(net.mgmtPlane.agg.count) > 0)
+        ? (Number(net.mgmtPlane.agg.uplinkSpeed) || Number(net.mgmtPlane.agg.downlinkSpeed) || 25)
+        : (Number(net.mgmtPlane?.leaf?.uplinkSpeed) || 10);
       planeTopAnchors.mgmt.forEach((mNode, i) => {
         const mxPos = mNode.x + mNode.w / 2;
         const startX = coreMidX + 36 + i * 12;
         links.push({
           id: `link_core_to_mgmt_${i}`,
           plane: 'mgmt',
+          speedGbps: mgmtUpSpeed,
           fromId: coreSw.id,
           toId: mNode.id,
-          dashed: true,
           path: `M ${startX} ${coreBottomY} L ${startX} ${northBusY + 3} L ${mxPos} ${northBusY + 3} L ${mxPos} ${mNode.y}`,
-          label: i === 0 ? '管理上联 (带外/运维)' : '',
+          label: i === 0 ? `${mgmtUpSpeed}GE 管理上联` : '',
           labelX: (startX + mxPos) / 2,
           labelY: northBusY - 2
         });
@@ -1026,14 +1052,27 @@ export function buildTopologyLayout(config, summary) {
     const subPlane = isParamStoLane ? 'param_sto' : undefined;
 
     const leafXs = leafList.map((n) => n.x + n.w / 2);
-    const srvAnchors = targetServers.map((sn) => ({
-      node: sn,
-      x: sn.x + sn.w * nicAnchorRatios[nicKey],
-      y: sn.y,
-      ports: Number(sn.nics?.[nicKey]?.ports || 0),
-      speed: Number(sn.nics?.[nicKey]?.speedGbps || (nicKey === 'mgmt' ? 1 : 0))
-    }));
+    const isConvergedBiz = planeKey === 'biz' && policy.storagePlaneMode === 'converged';
+    const srvAnchors = targetServers.map((sn) => {
+      const rawPorts = Number(sn.nics?.[nicKey]?.ports || 0);
+      const ports = isConvergedBiz ? (rawPorts + Number(sn.nics?.data?.ports || 0)) : rawPorts;
+      const speed = nicKey === 'mgmt'
+        ? 1
+        : isConvergedBiz
+          ? (rawPorts > 0
+              ? (Number(sn.nics?.biz?.speedGbps) || Number(sn.nics?.data?.speedGbps) || 25)
+              : (Number(sn.nics?.data?.speedGbps) || 25))
+          : (Number(sn.nics?.[nicKey]?.speedGbps) || 1);
+      return {
+        node: sn,
+        x: sn.x + sn.w * nicAnchorRatios[nicKey],
+        y: sn.y,
+        ports,
+        speed
+      };
+    });
 
+    const laneSpeed = Math.max(...srvAnchors.map((a) => a.speed), 1);
     const allXs = [...leafXs, ...srvAnchors.map((a) => a.x)];
     const minX = Math.min(...allXs);
     const maxX = Math.max(...allXs);
@@ -1043,10 +1082,10 @@ export function buildTopologyLayout(config, summary) {
       id: `bus_${planeKey}`,
       plane: basePlane,
       subPlane,
+      speedGbps: laneSpeed,
       x1: minX,
       x2: maxX,
       y: laneY,
-      dashed: planeKey === 'mgmt',
       relatedIds
     });
 
@@ -1056,10 +1095,10 @@ export function buildTopologyLayout(config, summary) {
         id: `link_leaf_bus_${planeKey}_${idx}`,
         plane: basePlane,
         subPlane,
+        speedGbps: laneSpeed,
         fromId: leaf.id,
         toId: targetServers[0].id,
         relatedIds: [leaf.id, ...targetServers.map((n) => n.id)],
-        dashed: planeKey === 'mgmt',
         path: `M ${lx} ${leaf.y + leaf.h} L ${lx} ${laneY}`
       });
     });
@@ -1074,10 +1113,10 @@ export function buildTopologyLayout(config, summary) {
         id: `link_bus_srv_${planeKey}_${idx}`,
         plane: basePlane,
         subPlane,
+        speedGbps: sa.speed,
         fromId: leafList[0].id,
         toId: sa.node.id,
         relatedIds: [...leafList.map((n) => n.id), sa.node.id],
-        dashed: planeKey === 'mgmt',
         path: `M ${sa.x} ${laneY} L ${sa.x} ${sa.y}`,
         label: portLabel,
         labelX: sa.x + 4,

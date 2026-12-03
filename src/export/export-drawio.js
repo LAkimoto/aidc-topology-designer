@@ -3,6 +3,8 @@
  * 将确定性布局产出的五大分区、设备节点卡片与逻辑连线映射为标准 Draw.io 图层。
  */
 
+import { getCableSpeedStyle } from '../data/device-catalog.js';
+
 function xmlEsc(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -50,23 +52,25 @@ export function exportDrawioFile(layout, config) {
       </mxCell>`);
   }
 
-  // 3. 导出设备间逻辑连线（按 subPlane || plane 去重 from->to）
+  // 3. 导出设备间逻辑连线（按线缆速率规格着色与线型映射，按 plane+tier 去重）
   const edgeSet = new Set();
   for (const l of layout.links) {
     if (!l.fromId || !l.toId) continue;
+    if (l.id?.startsWith('link_leaf_bus_')) continue;
     const src = nodeCellMap.get(l.fromId);
     const tgt = nodeCellMap.get(l.toId);
     if (!src || !tgt || src === tgt) continue;
-    const styleKey = l.subPlane || l.plane;
-    const key = `${src}->${tgt}_${styleKey}`;
+    const st = getCableSpeedStyle(l.speedGbps, 'light');
+    const key = `${src}->${tgt}_${l.subPlane || l.plane}_${st.tier}`;
     if (edgeSet.has(key)) continue;
     edgeSet.add(key);
 
-    const st = PLANE_STYLES[styleKey] || PLANE_STYLES.mgmt;
     const id = `e_${cellId++}`;
-    const dashed = l.dashed ? 'dashed=1;' : '';
+    const lineStyle = st.double
+      ? `shape=link;strokeWidth=${st.drawioWidth};`
+      : `strokeWidth=${st.drawioWidth};${st.dash ? `dashed=1;dashPattern=${st.dash.replace(/,/g, ' ')};` : ''}`;
     cells.push(`
-      <mxCell id="${id}" value="${xmlEsc(l.label || '')}" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=${st.edge};strokeWidth=${l.plane === 'param' ? 2 : 1.5};${dashed}endArrow=none;fontSize=10;" edge="1" parent="1" source="${src}" target="${tgt}">
+      <mxCell id="${id}" value="${xmlEsc(l.label || '')}" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;strokeColor=${st.color};${lineStyle}endArrow=none;fontSize=10;" edge="1" parent="1" source="${src}" target="${tgt}">
         <mxGeometry relative="1" as="geometry"/>
       </mxCell>`);
   }
