@@ -189,19 +189,35 @@ export function renderTopologySVG(layout, config, summary) {
       `;
     }
 
-    const titleMaxPx = Math.max(60, z.w - 30 - badgeReservedW);
-    const titleText = fitTextPx(z.title, titleMaxPx, 13);
-
     return `
       <g class="topo-zone" data-plane="${z.plane}">
-        <rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" rx="10"
-              fill="${p.bg}" stroke="${p.border}" stroke-width="${strokeW}"/>
-        <path d="M ${z.x} ${z.y + 10} Q ${z.x} ${z.y} ${z.x + 10} ${z.y} L ${z.x + z.w - 10} ${z.y} Q ${z.x + z.w} ${z.y} ${z.x + z.w} ${z.y + 10} L ${z.x + z.w} ${z.y + 34} L ${z.x} ${z.y + 34} Z"
-              fill="${p.soft}"/>
-        <rect x="${z.x}" y="${z.y + 33}" width="${z.w}" height="1" fill="${p.border}" opacity="0.6"/>
-        <circle cx="${z.x + 15}" cy="${z.y + 17}" r="4.5" fill="${p.main}"/>
-        <text x="${z.x + 26}" y="${z.y + 21.5}" fill="${pal.text}" font-size="13" font-weight="700" font-family="${FONT_STACK}">${esc(titleText)}</text>
+        <rect x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" rx="12"
+              fill="${p.bg}" stroke="${p.border}" stroke-width="${strokeW}" filter="url(#zoneShadow)"/>
+        <path d="M ${z.x + 0.6} ${z.y + 12} Q ${z.x + 0.6} ${z.y + 0.6} ${z.x + 12} ${z.y + 0.6} L ${z.x + z.w - 12} ${z.y + 0.6} Q ${z.x + z.w - 0.6} ${z.y + 0.6} ${z.x + z.w - 0.6} ${z.y + 12} L ${z.x + z.w - 0.6} ${z.y + 34} L ${z.x + 0.6} ${z.y + 34} Z"
+              fill="${p.soft}" opacity="0.75"/>
+        <rect x="${z.x}" y="${z.y + 33.5}" width="${z.w}" height="1" fill="${p.border}" opacity="0.7"/>
         ${badgeSvg}
+      </g>
+    `;
+  }).join('');
+
+  // 1b. 泳道标题浮层（绘制在连线之上，避免上联线穿过标题文字）
+  const zoneTitlesSvg = layout.zones.map((z) => {
+    const p = pal.planes[z.plane] || pal.planes.pool;
+    let badgeReservedW = 14;
+    if (z.badge) {
+      const maxBadgeW = Math.min(200, Math.floor(z.w * 0.44));
+      const badgeText = fitTextPx(z.badge, maxBadgeW - 14, 10.5);
+      badgeReservedW = Math.min(maxBadgeW, Math.max(58, Math.ceil(measureTextPx(badgeText, 10.5) + 16))) + 16;
+    }
+    const titleText = fitTextPx(z.title, Math.max(60, z.w - 30 - badgeReservedW), 13);
+    const plateW = Math.min(z.w - 16 - badgeReservedW, Math.ceil(measureTextPx(titleText, 13) + 26));
+    return `
+      <g class="topo-zone-title">
+        <rect x="${z.x + 8}" y="${z.y + 7}" width="${plateW}" height="21" rx="6" fill="${pal.bg}"/>
+        <rect x="${z.x + 8}" y="${z.y + 7}" width="${plateW}" height="21" rx="6" fill="${p.soft}"/>
+        <rect x="${z.x + 12}" y="${z.y + 10}" width="5" height="15" rx="2.5" fill="${p.main}"/>
+        <text x="${z.x + 25}" y="${z.y + 21.5}" fill="${pal.text}" font-size="13" font-weight="700" letter-spacing="0.2" font-family="${FONT_STACK}">${esc(titleText)}</text>
       </g>
     `;
   }).join('');
@@ -244,13 +260,15 @@ export function renderTopologySVG(layout, config, summary) {
       const tw = Math.ceil(measureTextPx(l.label, 10) + 10);
       const rx = l.alignLeft ? l.labelX - 3 : l.labelX - tw / 2;
       labelSvg = `
-        <rect x="${rx}" y="${l.labelY - 10}" width="${tw}" height="14" rx="3" fill="${pal.labelBg}" opacity="0.9"/>
+        <rect x="${rx}" y="${l.labelY - 10.5}" width="${tw}" height="15" rx="7.5" fill="${pal.labelBg}" stroke="${p.border}" stroke-width="0.8" opacity="0.96"/>
         <text x="${l.labelX}" y="${l.labelY}" text-anchor="${textAnchor}" fill="${p.main}" font-size="10" font-weight="600" font-family="${FONT_STACK}">${esc(l.label)}</text>
       `;
     }
+    const casing = l.dashed ? '' : `<path d="${l.path}" fill="none" stroke="${pal.bg}" stroke-width="${strokeW + 2.6}" stroke-linejoin="round" stroke-linecap="round" opacity="0.85"/>`;
     return `
       <g class="topo-link" data-related="${esc(rel)}" data-plane="${l.plane}">
-        <path d="${l.path}" fill="none" stroke="${p.main}" stroke-width="${strokeW}" ${dash} stroke-linejoin="round" stroke-linecap="round"/>
+        ${casing}
+        <path d="${l.path}" fill="none" stroke="${p.main}" stroke-width="${strokeW}" ${dash} stroke-opacity="${l.dashed ? 0.8 : 0.9}" stroke-linejoin="round" stroke-linecap="round"/>
         ${labelSvg}
       </g>
     `;
@@ -390,11 +408,12 @@ export function renderTopologySVG(layout, config, summary) {
     return `
       <g class="topo-node" data-node-id="${esc(n.id)}" data-plane="${n.plane}">
         ${stackBack}
-        <rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="7"
-              fill="${pal.cardBg}" stroke="${p.main}" stroke-width="1.4" filter="url(#cardShadow)"/>
-        <rect x="${n.x}" y="${n.y}" width="4" height="${n.h}" rx="2" fill="${p.main}"/>
+        <rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="8"
+              fill="${pal.cardBg}" stroke="${p.border}" stroke-width="1.2" filter="url(#cardShadow)"/>
+        <path d="M ${n.x + 8} ${n.y} L ${n.x + 4} ${n.y} Q ${n.x} ${n.y} ${n.x} ${n.y + 4} L ${n.x} ${n.y + n.h - 4} Q ${n.x} ${n.y + n.h} ${n.x + 4} ${n.y + n.h} L ${n.x + 8} ${n.y + n.h}" fill="none" stroke="${p.main}" stroke-width="3.2" stroke-linecap="round"/>
         <g clip-path="url(#${clipId})">
-          ${renderDeviceIcon(n.icon, n.x + 9, n.y + 13, 22, p.main, p.soft)}
+          <rect x="${n.x + 7}" y="${n.y + 11}" width="26" height="26" rx="6" fill="${p.soft}"/>
+          ${renderDeviceIcon(n.icon, n.x + 9, n.y + 13, 22, p.main, pal.cardBg)}
           <text x="${textX}" y="${n.y + 22}" fill="${pal.text}" font-size="11" font-weight="700" font-family="${FONT_STACK}">${esc(swTitle)}</text>
           <text x="${textX}" y="${n.y + 37}" fill="${pal.textMuted}" font-size="9" font-family="${FONT_STACK}">${esc(swSubLines[0])}</text>
           ${swSubLines[1] ? `<text x="${textX}" y="${n.y + 49}" fill="${pal.textMuted}" font-size="9" font-family="${FONT_STACK}">${esc(swSubLines[1])}</text>` : ''}
@@ -422,9 +441,17 @@ export function renderTopologySVG(layout, config, summary) {
       <pattern id="aidcGrid" width="24" height="24" patternUnits="userSpaceOnUse">
         <circle cx="1.5" cy="1.5" r="1" fill="${pal.grid}"/>
       </pattern>
-      <filter id="cardShadow" x="-6%" y="-6%" width="112%" height="118%">
-        <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#000000" flood-opacity="${meta.theme === 'dark' ? '0.35' : '0.08'}"/>
+      <filter id="cardShadow" x="-8%" y="-10%" width="116%" height="130%">
+        <feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="#0f172a" flood-opacity="${meta.theme === 'dark' ? '0.4' : '0.06'}"/>
+        <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#0f172a" flood-opacity="${meta.theme === 'dark' ? '0.35' : '0.07'}"/>
       </filter>
+      <filter id="zoneShadow" x="-2%" y="-4%" width="104%" height="110%">
+        <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="${meta.theme === 'dark' ? '0.3' : '0.05'}"/>
+      </filter>
+      <linearGradient id="titleGrad" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0" stop-color="${meta.theme === 'dark' ? '#0b1120' : '#0f172a'}"/>
+        <stop offset="1" stop-color="${meta.theme === 'dark' ? '#13203b' : '#1e3a8a'}"/>
+      </linearGradient>
       ${clipDefs.join('\n      ')}
     </defs>
   `;
@@ -432,18 +459,23 @@ export function renderTopologySVG(layout, config, summary) {
   // 8. 背景底板与顶部工程标题栏
   const mainTitleText = fitTextPx(meta.title || '智算数据中心交换机组网拓扑图', width - 470, 20);
   const subTitleText = fitTextPx(meta.subtitle || '五大网络平面架构：核心外网 / 参数面 / 数据面 / 业务面 / 管理面', width - 470, 12);
+  const stripPlanes = ['core', 'param', 'data', 'biz', 'mgmt'];
+  const stripSeg = width / stripPlanes.length;
+  const stripSvg = stripPlanes.map((k, i) => `<rect x="${i * stripSeg}" y="${layout.titleBar.h - 3}" width="${stripSeg + 0.5}" height="3" fill="${pal.planes[k].main}"/>`).join('');
   const titleBar = `
     <rect x="0" y="0" width="${width}" height="${height}" fill="${pal.bg}"/>
     <rect x="0" y="${layout.titleBar.h}" width="${width}" height="${height - layout.titleBar.h - layout.footerBar.h}" fill="url(#aidcGrid)"/>
-    <rect x="0" y="0" width="${width}" height="${layout.titleBar.h}" fill="${pal.titleBg}"/>
-    <rect x="0" y="${layout.titleBar.h - 3}" width="${width}" height="3" fill="${pal.planes.param.main}"/>
-    <text x="28" y="34" fill="${pal.titleText}" font-size="20" font-weight="700" font-family="${FONT_STACK}">${esc(mainTitleText)}</text>
-    <text x="28" y="56" fill="${pal.titleSub}" font-size="12" font-family="${FONT_STACK}">${esc(subTitleText)}</text>
+    <rect x="0" y="0" width="${width}" height="${layout.titleBar.h}" fill="url(#titleGrad)"/>
+    ${stripSvg}
+    <rect x="28" y="18" width="4" height="40" rx="2" fill="${pal.planes.param.main}"/>
+    <text x="42" y="36" fill="${pal.titleText}" font-size="20" font-weight="700" letter-spacing="0.3" font-family="${FONT_STACK}">${esc(mainTitleText)}</text>
+    <text x="42" y="56" fill="${pal.titleSub}" font-size="12" font-family="${FONT_STACK}">${esc(subTitleText)}</text>
 
-    <g transform="translate(${width - 420}, 16)">
-      <rect x="0" y="0" width="392" height="42" rx="6" fill="rgba(255,255,255,0.07)" stroke="rgba(255,255,255,0.16)"/>
-      <text x="14" y="17" fill="#94a3b8" font-size="10.5" font-family="${FONT_STACK}">算力规模：${summary.totals.gpuServers} 台GPU (${summary.totals.gpuCards}卡) · 全网交换机 ${summary.totals.switches} 台</text>
-      <text x="14" y="33" fill="#e2e8f0" font-size="10.5" font-weight="600" font-family="${FONT_STACK}">参数面收敛比：${esc(summary.planeStatus.param.ratio)}  |  版本 ${esc(meta.version || 'v1.0')} · ${today}</text>
+    <g transform="translate(${width - 420}, 15)">
+      <rect x="0" y="0" width="392" height="44" rx="10" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.18)"/>
+      <circle cx="16" cy="14" r="3" fill="${pal.ok}"/>
+      <text x="26" y="18" fill="#cbd5e1" font-size="10.5" font-family="${FONT_STACK}">算力规模：${summary.totals.gpuServers} 台GPU (${summary.totals.gpuCards}卡) · 全网交换机 ${summary.totals.switches} 台</text>
+      <text x="26" y="35" fill="#f8fafc" font-size="10.5" font-weight="600" font-family="${FONT_STACK}">参数面收敛比：${esc(summary.planeStatus.param.ratio)}  |  版本 ${esc(meta.version || 'v1.0')} · ${today}</text>
     </g>
   `;
 
@@ -465,10 +497,11 @@ export function renderTopologySVG(layout, config, summary) {
     const p = pal.planes[item.plane];
     const itemW = Math.ceil(measureTextPx(item.label, 10.5) + 42);
     const html = `
-      <line x1="${lx}" y1="${fy + 25}" x2="${lx + 22}" y2="${fy + 25}" stroke="${p.main}" stroke-width="${item.dashed ? 1.6 : 2.8}" ${item.dashed ? 'stroke-dasharray="4,3"' : ''}/>
+      <rect class="topo-legend-chip" x="${lx - 8}" y="${fy + 13}" width="${itemW - 10}" height="24" rx="12" fill="${p.bg}" stroke="${p.border}" stroke-width="0.8"/>
+      <line x1="${lx + 2}" y1="${fy + 25}" x2="${lx + 22}" y2="${fy + 25}" stroke="${p.main}" stroke-width="${item.dashed ? 1.6 : 2.8}" stroke-linecap="round" ${item.dashed ? 'stroke-dasharray="4,3"' : ''}/>
       <text x="${lx + 28}" y="${fy + 29}" fill="${pal.text}" font-size="10.5" font-weight="600" font-family="${FONT_STACK}">${esc(item.label)}</text>
     `;
-    lx += itemW;
+    lx += itemW + 4;
     return html;
   }).join('');
 
@@ -494,6 +527,7 @@ export function renderTopologySVG(layout, config, summary) {
       ${dividersSvg}
       ${busSvg}
       ${linksSvg}
+      ${zoneTitlesSvg}
       ${mlagSvg}
       ${ellipsesSvg}
       ${nodesSvg}
