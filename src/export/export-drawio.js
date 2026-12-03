@@ -13,12 +13,13 @@ function xmlEsc(str) {
 }
 
 const PLANE_STYLES = {
-  core:  { stroke: '#C2410C', fill: '#FFF7ED', edge: '#C2410C' },
-  param: { stroke: '#1D4ED8', fill: '#EFF6FF', edge: '#1D4ED8' },
-  data:  { stroke: '#0D9488', fill: '#F0FDFA', edge: '#0D9488' },
-  biz:   { stroke: '#6D28D9', fill: '#F5F3FF', edge: '#6D28D9' },
-  mgmt:  { stroke: '#64748B', fill: '#F8FAFC', edge: '#64748B' },
-  pool:  { stroke: '#334155', fill: '#F8FAFC', edge: '#334155' }
+  core:      { stroke: '#C2410C', fill: '#FFF7ED', edge: '#C2410C' },
+  param:     { stroke: '#1D4ED8', fill: '#EFF6FF', edge: '#1D4ED8' },
+  param_sto: { stroke: '#0284C7', fill: '#F0F9FF', edge: '#0284C7' },
+  data:      { stroke: '#0D9488', fill: '#F0FDFA', edge: '#0D9488' },
+  biz:       { stroke: '#6D28D9', fill: '#F5F3FF', edge: '#6D28D9' },
+  mgmt:      { stroke: '#64748B', fill: '#F8FAFC', edge: '#64748B' },
+  pool:      { stroke: '#334155', fill: '#F8FAFC', edge: '#334155' }
 };
 
 export function exportDrawioFile(layout, config) {
@@ -38,7 +39,8 @@ export function exportDrawioFile(layout, config) {
 
   // 2. 导出所有设备节点卡片
   for (const n of layout.nodes) {
-    const st = PLANE_STYLES[n.plane] || PLANE_STYLES.pool;
+    const styleKey = n.subPlane || (n.category === 'param_storage' ? 'param_sto' : n.category === 'gpu_server' ? 'param' : n.plane);
+    const st = PLANE_STYLES[styleKey] || PLANE_STYLES.pool;
     const id = `n_${cellId++}`;
     nodeCellMap.set(n.id, id);
     const label = `<b>${xmlEsc(n.title)}</b>${n.countText ? ` (${xmlEsc(n.countText)})` : ''}<br/><font style="font-size:10px;color:#475569">${xmlEsc(n.subtitle)}</font>`;
@@ -48,18 +50,19 @@ export function exportDrawioFile(layout, config) {
       </mxCell>`);
   }
 
-  // 3. 导出设备间逻辑连线（去重 from->to）
+  // 3. 导出设备间逻辑连线（按 subPlane || plane 去重 from->to）
   const edgeSet = new Set();
   for (const l of layout.links) {
     if (!l.fromId || !l.toId) continue;
     const src = nodeCellMap.get(l.fromId);
     const tgt = nodeCellMap.get(l.toId);
     if (!src || !tgt || src === tgt) continue;
-    const key = `${src}->${tgt}_${l.plane}`;
+    const styleKey = l.subPlane || l.plane;
+    const key = `${src}->${tgt}_${styleKey}`;
     if (edgeSet.has(key)) continue;
     edgeSet.add(key);
 
-    const st = PLANE_STYLES[l.plane] || PLANE_STYLES.mgmt;
+    const st = PLANE_STYLES[styleKey] || PLANE_STYLES.mgmt;
     const id = `e_${cellId++}`;
     const dashed = l.dashed ? 'dashed=1;' : '';
     cells.push(`

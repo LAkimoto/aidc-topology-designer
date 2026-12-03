@@ -57,11 +57,37 @@ export const SERVER_TEMPLATES = [
     }
   },
   {
+    key: 'param_storage_400',
+    category: 'param_storage',
+    label: '高性能入参全闪存储节点 (400G RDMA)',
+    name: '高性能入参全闪存储集群',
+    model: 'NVMe 全闪训推缓存节点 (GPUDirect/3FS/A800级)',
+    nics: {
+      param: { ports: 4, speedGbps: 400 },
+      data:  { ports: 0, speedGbps: 0 },
+      biz:   { ports: 2, speedGbps: 25 },
+      mgmt:  { ports: 1, speedGbps: 1 }
+    }
+  },
+  {
+    key: 'param_storage_200',
+    category: 'param_storage',
+    label: '高性能入参全闪存储节点 (200G RDMA)',
+    name: '高性能入参全闪存储节点',
+    model: 'NVMe 全闪入参缓存节点 (200G RoCEv2)',
+    nics: {
+      param: { ports: 4, speedGbps: 200 },
+      data:  { ports: 0, speedGbps: 0 },
+      biz:   { ports: 2, speedGbps: 25 },
+      mgmt:  { ports: 1, speedGbps: 1 }
+    }
+  },
+  {
     key: 'storage_nvme',
     category: 'storage_node',
-    label: '高性能并行全闪存储节点 (NVMe)',
-    name: '高性能并行存储节点',
-    model: '2U/4U NVMe 全闪分布式存储节点',
+    label: '数据面并行存储节点 (NVMe/混闪)',
+    name: '数据面并行存储节点',
+    model: '2U/4U NVMe 全闪/混闪分布式存储节点',
     nics: {
       param: { ports: 0, speedGbps: 0 },
       data:  { ports: 4, speedGbps: 200 },
@@ -127,8 +153,9 @@ export const SWITCH_PRESETS = {
 };
 
 export const CATEGORY_META = {
-  gpu_server:   { label: 'AI GPU 算力节点', short: 'GPU 集群' },
-  cpu_server:   { label: '通用 CPU 节点',   short: 'CPU 集群' },
-  storage_node: { label: '高性能存储节点',  short: '存储集群' },
-  ops_node:     { label: '运维管控节点',    short: '运维集群' }
+  gpu_server:    { label: 'AI GPU 算力节点',   short: 'GPU 集群' },
+  cpu_server:    { label: '通用 CPU 节点',     short: 'CPU 集群' },
+  param_storage: { label: '高性能入参存储节点', short: '入参存储池' },
+  storage_node:  { label: '数据面存储节点',    short: '存储集群' },
+  ops_node:      { label: '运维管控节点',      short: '运维集群' }
 };

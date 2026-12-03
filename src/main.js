@@ -12,7 +12,37 @@ import { exportSVGFile, exportPNGFile } from './export/export-image.js';
 import { exportDrawioFile } from './export/export-drawio.js';
 import { exportConfigJSON, exportBomCSV } from './export/export-bom.js';
 
-let state = cloneConfig(PRESET_SCENARIOS.medium_512gpu.config);
+function normalizeConfig(cfg) {
+  cfg.projectMeta = cfg.projectMeta || {};
+  cfg.visiblePlanes = Object.assign({ core: true, param: true, data: true, biz: true, mgmt: true }, cfg.visiblePlanes || {});
+  cfg.architecturePolicy = Object.assign({
+    paramPlaneTopology: 'rail_optimized_2tier',
+    railsCount: 8,
+    podSize: 64,
+    paramStorageMode: 'dedicated',
+    storagePlaneMode: 'dedicated',
+    autoHideEmptyDataPlane: true,
+    coreRedundancy: 'mlag',
+    enableWanZone: true
+  }, cfg.architecturePolicy || {});
+
+  cfg.networkDevices = cfg.networkDevices || {};
+  cfg.networkDevices.paramPlane = cfg.networkDevices.paramPlane || {};
+  const leafSpeed = Number(cfg.networkDevices.paramPlane.leaf?.speedGbps) || 400;
+  cfg.networkDevices.paramPlane.storageLeaf = Object.assign({
+    enabled: false,
+    model: `32×${leafSpeed}GE 无损存储接入交换机`,
+    count: 0,
+    downlinkPorts: 16,
+    uplinkPorts: 16,
+    speedGbps: leafSpeed,
+    mlag: true
+  }, cfg.networkDevices.paramPlane.storageLeaf || {});
+
+  return cfg;
+}
+
+let state = normalizeConfig(cloneConfig(PRESET_SCENARIOS.medium_512gpu.config));
 let latestSummary = null;
 let latestLayout = null;
 let latestSvgMarkup = '';
@@ -136,10 +166,13 @@ function renderBottomDrawer() {
  */
 function renderServerList() {
   const container = $('serverListContainer');
-  container.innerHTML = state.servers.map((srv, idx) => `
-    <div class="server-item" data-srv-idx="${idx}">
+  container.innerHTML = state.servers.map((srv, idx) => {
+    const isParamSto = srv.category === 'param_storage';
+    const badgeColor = isParamSto ? 'var(--plane-param-sto)' : 'var(--ui-accent)';
+    return `
+    <div class="server-item" data-srv-idx="${idx}" ${isParamSto ? 'style="border-color:var(--plane-param-sto-border);"' : ''}>
       <div class="server-item-head">
-        <span style="font-weight:700;font-size:12px;color:var(--ui-accent);">${CATEGORY_META[srv.category]?.short || '节点组'}</span>
+        <span style="font-weight:700;font-size:12px;color:${badgeColor};">${CATEGORY_META[srv.category]?.short || '节点组'}</span>
         <div style="display:flex;align-items:center;gap:6px;">
           <label style="font-size:11px;color:var(--ui-text-subtle);">数量</label>
           <input type="number" min="0" max="4096" value="${srv.count}" data-srv-field="count" style="width:72px;font-weight:700;" />
@@ -155,8 +188,9 @@ function renderServerList() {
           <label>节点分类</label>
           <select data-srv-field="category">
             <option value="gpu_server" ${srv.category === 'gpu_server' ? 'selected' : ''}>AI GPU 算力节点</option>
+            <option value="param_storage" ${srv.category === 'param_storage' ? 'selected' : ''}>高性能入参存储节点</option>
             <option value="cpu_server" ${srv.category === 'cpu_server' ? 'selected' : ''}>通用 CPU 节点</option>
-            <option value="storage_node" ${srv.category === 'storage_node' ? 'selected' : ''}>高性能存储节点</option>
+            <option value="storage_node" ${srv.category === 'storage_node' ? 'selected' : ''}>数据面存储节点</option>
             <option value="ops_node" ${srv.category === 'ops_node' ? 'selected' : ''}>运维管控节点</option>
           </select>
         </div>
@@ -166,8 +200,8 @@ function renderServerList() {
         </div>
       </div>
       <div class="nic-strip">
-        <div class="nic-cell param">
-          <div class="nic-title">参数面网卡（口数 × 速率）</div>
+        <div class="nic-cell ${isParamSto ? 'param-sto' : 'param'}">
+          <div class="nic-title">${isParamSto ? '入参 RDMA 网卡（口数 × 速率）' : '参数面网卡（口数 × 速率）'}</div>
           <div class="nic-pair">
             <input type="number" min="0" max="32" value="${srv.nics?.param?.ports ?? 0}" data-nic="param.ports" title="端口数" />
             <span>口 ×</span>
@@ -202,14 +236,19 @@ function renderServerList() {
         </div>
       </div>
     </div>
-  `).join('');
+  `;
+  }).join('');
 
   container.querySelectorAll('.server-item').forEach((card) => {
     const idx = Number(card.getAttribute('data-srv-idx'));
     card.querySelectorAll('[data-srv-field]').forEach((input) => {
-      input.addEventListener('input', () => {
+      const evt = input.tagName === 'SELECT' ? 'change' : 'input';
+      input.addEventListener(evt, () => {
         const f = input.getAttribute('data-srv-field');
         state.servers[idx][f] = input.type === 'number' ? Number(input.value) : input.value;
+        if (f === 'category') {
+          renderServerList();
+        }
         renderGraphAndMetrics(false);
       });
     });
@@ -281,10 +320,17 @@ function renderSwitchConfig() {
     <!-- 2. 参数面交换机 -->
     <div class="card">
       <div class="card-header" data-collapse>
-        <div class="card-title"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:var(--plane-param);"></span>二、参数面（RDMA 计算网）</div>
+        <div class="card-title"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:var(--plane-param);"></span>二、参数面（RDMA 计算与入参存储网）</div>
         <span class="status-badge status-ok" id="statusBadge_param"></span>
       </div>
       <div class="card-body">
+        <div class="field">
+          <label>存储入参接入模式</label>
+          <select id="paramStorageModeSelect">
+            <option value="dedicated" ${policy.paramStorageMode !== 'shared' ? 'selected' : ''}>独立参数面存储 Leaf 分池 (Param-Sto-Leaf，推荐)</option>
+            <option value="shared" ${policy.paramStorageMode === 'shared' ? 'selected' : ''}>与计算 Leaf 混插合用</option>
+          </select>
+        </div>
         <div class="field">
           <label>快速套用参数面交换机款型</label>
           <select data-apply-preset="param">${presetOptions(SWITCH_PRESETS.param)}</select>
@@ -306,14 +352,36 @@ function renderSwitchConfig() {
           <div class="field"><label>速率(G)</label><input type="number" min="100" value="${net.paramPlane.spine.speedGbps}" data-net-num="paramPlane.spine.speedGbps" /></div>
         </div>
         <div class="field">
-          <label>Leaf 交换机款型</label>
+          <label>计算 Leaf 交换机款型</label>
           <input type="text" value="${escAttr(net.paramPlane.leaf.model)}" data-net="paramPlane.leaf.model" />
         </div>
         <div class="form-grid-3">
-          <div class="field"><label>Leaf 台数</label><input type="number" min="0" value="${net.paramPlane.leaf.count}" data-net-num="paramPlane.leaf.count" /></div>
+          <div class="field"><label>计算 Leaf 台数</label><input type="number" min="0" value="${net.paramPlane.leaf.count}" data-net-num="paramPlane.leaf.count" /></div>
           <div class="field"><label>下行口数</label><input type="number" min="1" value="${net.paramPlane.leaf.downlinkPorts}" data-net-num="paramPlane.leaf.downlinkPorts" /></div>
           <div class="field"><label>上行口数</label><input type="number" min="0" value="${net.paramPlane.leaf.uplinkPorts}" data-net-num="paramPlane.leaf.uplinkPorts" /></div>
         </div>
+        ${policy.paramStorageMode !== 'shared' ? `
+          <div class="subpool-box">
+            <div class="subpool-title">
+              <span>参数面存储 Leaf (Param-Sto-Leaf)</span>
+              <span style="font-size:10.5px;font-weight:500;">独立入参子池</span>
+            </div>
+            <div class="field">
+              <label>独立套用入参存储 Leaf 款型</label>
+              <select data-apply-preset="paramStoLeaf">${presetOptions(SWITCH_PRESETS.param)}</select>
+              <input type="text" value="${escAttr(net.paramPlane.storageLeaf.model)}" data-net="paramPlane.storageLeaf.model" />
+            </div>
+            <div class="form-grid-3">
+              <div class="field"><label>存储 Leaf 台数</label><input type="number" min="0" value="${net.paramPlane.storageLeaf.count}" data-net-num="paramPlane.storageLeaf.count" /></div>
+              <div class="field"><label>下行口数</label><input type="number" min="1" value="${net.paramPlane.storageLeaf.downlinkPorts}" data-net-num="paramPlane.storageLeaf.downlinkPorts" /></div>
+              <div class="field"><label>上行口数</label><input type="number" min="0" value="${net.paramPlane.storageLeaf.uplinkPorts}" data-net-num="paramPlane.storageLeaf.uplinkPorts" /></div>
+            </div>
+            <div class="form-grid">
+              <div class="field"><label>端口速率(G)</label><input type="number" min="100" value="${net.paramPlane.storageLeaf.speedGbps}" data-net-num="paramPlane.storageLeaf.speedGbps" /></div>
+              <label class="checkbox-row" style="align-self:end;padding-bottom:6px;"><input type="checkbox" ${net.paramPlane.storageLeaf.mlag !== false ? 'checked' : ''} data-net-bool="paramPlane.storageLeaf.mlag" /> M-LAG 双归标识</label>
+            </div>
+          </div>
+        ` : '<div style="font-size:11.5px;color:var(--ui-text-subtle);">当前已设为与计算 Leaf 混插合用模式，入参存储端口合并计入计算 Leaf 下行口核算。</div>'}
       </div>
     </div>
 
@@ -330,9 +398,10 @@ function renderSwitchConfig() {
             <option value="dedicated" ${policy.storagePlaneMode === 'dedicated' ? 'selected' : ''}>独立二层存储网 (Spine-Leaf)</option>
             <option value="single_tier" ${policy.storagePlaneMode === 'single_tier' ? 'selected' : ''}>独立单层存储交换机 (M-LAG/直连)</option>
             <option value="converged" ${policy.storagePlaneMode === 'converged' ? 'selected' : ''}>与业务面融合部署</option>
+            <option value="none" ${policy.storagePlaneMode === 'none' ? 'selected' : ''}>不建独立数据面（全量存储入参）</option>
           </select>
         </div>
-        ${policy.storagePlaneMode !== 'converged' ? `
+        ${policy.storagePlaneMode !== 'converged' && policy.storagePlaneMode !== 'none' ? `
           <div class="field">
             <label>快速套用存储交换机款型</label>
             <select data-apply-preset="data">${presetOptions(SWITCH_PRESETS.data)}</select>
@@ -353,7 +422,9 @@ function renderSwitchConfig() {
             <div class="field"><label>下行口数</label><input type="number" min="1" value="${net.dataPlane.leaf.downlinkPorts}" data-net-num="dataPlane.leaf.downlinkPorts" /></div>
             <div class="field"><label>速率(G)</label><input type="number" min="25" value="${net.dataPlane.leaf.speedGbps}" data-net-num="dataPlane.leaf.speedGbps" /></div>
           </div>
-        ` : '<div style="font-size:11.5px;color:var(--ui-text-subtle);">当前已切换为业务与存储融合模式，存储口自动计入业务面 ToR 核算。</div>'}
+        ` : policy.storagePlaneMode === 'none'
+          ? '<div style="font-size:11.5px;color:var(--plane-param-sto);">当前已设为全量存储入参模式，不建设独立数据面，画布自动收起数据面泳道。</div>'
+          : '<div style="font-size:11.5px;color:var(--ui-text-subtle);">当前已切换为业务与存储融合模式，存储口自动计入业务面 ToR 核算。</div>'}
       </div>
     </div>
 
@@ -438,6 +509,15 @@ function renderSwitchConfig() {
     });
   });
 
+  const paramStoSel = $('paramStorageModeSelect');
+  if (paramStoSel) {
+    paramStoSel.addEventListener('change', () => {
+      state.architecturePolicy.paramStorageMode = paramStoSel.value;
+      renderSwitchConfig();
+      renderGraphAndMetrics(false);
+    });
+  }
+
   const stoSel = $('storagePlaneModeSelect');
   if (stoSel) {
     stoSel.addEventListener('change', () => {
@@ -452,11 +532,14 @@ function renderSwitchConfig() {
     sel.addEventListener('change', () => {
       if (sel.value === '') return;
       const type = sel.getAttribute('data-apply-preset');
-      const preset = SWITCH_PRESETS[type][Number(sel.value)];
+      const presetList = type === 'paramStoLeaf' ? SWITCH_PRESETS.param : SWITCH_PRESETS[type];
+      const preset = presetList?.[Number(sel.value)];
       if (!preset) return;
       if (type === 'param') {
         Object.assign(state.networkDevices.paramPlane.spine, { model: preset.model, ports: preset.ports, speedGbps: preset.speedGbps });
         Object.assign(state.networkDevices.paramPlane.leaf, { model: preset.model, downlinkPorts: preset.downlinkPorts, uplinkPorts: preset.uplinkPorts, speedGbps: preset.speedGbps });
+      } else if (type === 'paramStoLeaf') {
+        Object.assign(state.networkDevices.paramPlane.storageLeaf, { model: preset.model, downlinkPorts: preset.downlinkPorts, uplinkPorts: preset.uplinkPorts, speedGbps: preset.speedGbps });
       } else if (type === 'data') {
         Object.assign(state.networkDevices.dataPlane.spine, { model: preset.model, ports: preset.ports, speedGbps: preset.speedGbps });
         Object.assign(state.networkDevices.dataPlane.leaf, { model: preset.model, downlinkPorts: preset.downlinkPorts, uplinkPorts: preset.uplinkPorts, speedGbps: preset.speedGbps });
@@ -540,6 +623,7 @@ function renderPolicyConfig() {
           </select>
         </div>
         <label class="checkbox-row"><input type="checkbox" ${meta.showLinkLabels !== false ? 'checked' : ''} id="polShowLabels" /> 显示链路速率与端口标签</label>
+        <label class="checkbox-row"><input type="checkbox" ${policy.autoHideEmptyDataPlane !== false ? 'checked' : ''} id="polAutoHideData" /> 当数据面端口需求为 0 时自动收起数据面泳道</label>
       </div>
     </div>
   `;
@@ -561,6 +645,7 @@ function renderPolicyConfig() {
   $('polLinkStyle').addEventListener('change', (e) => { state.projectMeta.linkStyle = e.target.value; renderGraphAndMetrics(false); });
   $('polMgmtStyle').addEventListener('change', (e) => { state.projectMeta.mgmtLinkStyle = e.target.value; renderGraphAndMetrics(false); });
   $('polShowLabels').addEventListener('change', (e) => { state.projectMeta.showLinkLabels = e.target.checked; renderGraphAndMetrics(false); });
+  $('polAutoHideData').addEventListener('change', (e) => { state.architecturePolicy.autoHideEmptyDataPlane = e.target.checked; renderGraphAndMetrics(false); });
 }
 
 function syncToolbarControls() {
@@ -599,6 +684,15 @@ function init() {
       count: tpl.category === 'gpu_server' ? 16 : 4,
       nics: JSON.parse(JSON.stringify(tpl.nics))
     });
+    if (
+      tpl.category === 'param_storage' &&
+      state.architecturePolicy.paramStorageMode !== 'shared' &&
+      Number(state.networkDevices.paramPlane.storageLeaf?.count || 0) === 0
+    ) {
+      state.networkDevices.paramPlane.storageLeaf.enabled = true;
+      state.networkDevices.paramPlane.storageLeaf.count = 2;
+      renderSwitchConfig();
+    }
     renderServerList();
     renderGraphAndMetrics(false);
     showToast(`已添加：${tpl.name}`);
@@ -618,7 +712,7 @@ function init() {
   $('presetSelect').addEventListener('change', (e) => {
     const preset = PRESET_SCENARIOS[e.target.value];
     if (!preset) return;
-    state = cloneConfig(preset.config);
+    state = normalizeConfig(cloneConfig(preset.config));
     fullRefresh(true);
     showToast(`已加载预设方案：${preset.label}`);
   });
@@ -727,7 +821,7 @@ function init() {
         if (!parsed.servers || !parsed.networkDevices) {
           throw new Error('缺少 servers 或 networkDevices 字段');
         }
-        state = parsed;
+        state = normalizeConfig(parsed);
         fullRefresh(true);
         showToast(`已成功导入方案：${parsed.projectMeta?.title || file.name}`);
       } catch (err) {

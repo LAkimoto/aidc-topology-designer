@@ -58,6 +58,10 @@
   --plane-param-bg: #eff6ff;
   --plane-param-border: #93c5fd;
 
+  --plane-param-sto: #0284c7;
+  --plane-param-sto-bg: #f0f9ff;
+  --plane-param-sto-border: #7dd3fc;
+
   --plane-data: #0d9488;
   --plane-data-bg: #f0fdfa;
   --plane-data-border: #5eead4;
@@ -123,6 +127,10 @@
   --plane-param: #38bdf8;
   --plane-param-bg: rgba(56, 189, 248, 0.09);
   --plane-param-border: rgba(56, 189, 248, 0.45);
+
+  --plane-param-sto: #818cf8;
+  --plane-param-sto-bg: rgba(129, 140, 248, 0.10);
+  --plane-param-sto-border: rgba(129, 140, 248, 0.45);
 
   --plane-data: #2dd4bf;
   --plane-data-bg: rgba(45, 212, 191, 0.08);
@@ -632,9 +640,30 @@ select:focus {
 }
 
 .nic-cell.param { border-top-color: var(--plane-param); }
+.nic-cell.param-sto { border-top-color: var(--plane-param-sto); background: var(--plane-param-sto-bg); }
+.nic-cell.param-sto .nic-title { color: var(--plane-param-sto); }
 .nic-cell.data  { border-top-color: var(--plane-data); }
 .nic-cell.biz   { border-top-color: var(--plane-biz); }
 .nic-cell.mgmt  { border-top-color: var(--plane-mgmt); }
+
+.subpool-box {
+  background: var(--plane-param-sto-bg);
+  border: 1px solid var(--plane-param-sto-border);
+  border-radius: 7px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.subpool-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--plane-param-sto);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
 
 .nic-cell .nic-title {
   font-size: 11px;
@@ -923,10 +952,12 @@ svg.has-hover .topo-link.highlighted {
           <span>AIDC 组网拓扑设计器</span>
         </div>
         <div class="divider-v"></div>
-        <select id="presetSelect" title="一键加载典型智算集群规模预设" style="width: 225px;">
+        <select id="presetSelect" title="一键加载典型智算集群规模预设" style="width: 265px;">
           <option value="small_64gpu">小型智算微集群（8台 / 64卡）</option>
+          <option value="all_in_param_256gpu">全量存储入参精简集群（32台256卡 · 无数据面）</option>
           <option value="medium_512gpu" selected>中型标准智算集群（64台 / 512卡）</option>
           <option value="large_1024gpu">大型千卡智算集群（128台 / 1024卡）</option>
+          <option value="param_sto_1024gpu">千卡双存储池集群（128台1024卡 · 入参+入数）</option>
           <option value="mega_4096gpu">超大规模多Pod集群（512台 / 4096卡）</option>
         </select>
         <button class="btn btn-accent-outline" id="btnAutoBalance" title="根据当前服务器规模与单台交换机端口数，自动推算推荐交换机数量">⚡ 智能配平交换机</button>
@@ -1090,11 +1121,37 @@ const SERVER_TEMPLATES = [
     }
   },
   {
+    key: 'param_storage_400',
+    category: 'param_storage',
+    label: '高性能入参全闪存储节点 (400G RDMA)',
+    name: '高性能入参全闪存储集群',
+    model: 'NVMe 全闪训推缓存节点 (GPUDirect/3FS/A800级)',
+    nics: {
+      param: { ports: 4, speedGbps: 400 },
+      data:  { ports: 0, speedGbps: 0 },
+      biz:   { ports: 2, speedGbps: 25 },
+      mgmt:  { ports: 1, speedGbps: 1 }
+    }
+  },
+  {
+    key: 'param_storage_200',
+    category: 'param_storage',
+    label: '高性能入参全闪存储节点 (200G RDMA)',
+    name: '高性能入参全闪存储节点',
+    model: 'NVMe 全闪入参缓存节点 (200G RoCEv2)',
+    nics: {
+      param: { ports: 4, speedGbps: 200 },
+      data:  { ports: 0, speedGbps: 0 },
+      biz:   { ports: 2, speedGbps: 25 },
+      mgmt:  { ports: 1, speedGbps: 1 }
+    }
+  },
+  {
     key: 'storage_nvme',
     category: 'storage_node',
-    label: '高性能并行全闪存储节点 (NVMe)',
-    name: '高性能并行存储节点',
-    model: '2U/4U NVMe 全闪分布式存储节点',
+    label: '数据面并行存储节点 (NVMe/混闪)',
+    name: '数据面并行存储节点',
+    model: '2U/4U NVMe 全闪/混闪分布式存储节点',
     nics: {
       param: { ports: 0, speedGbps: 0 },
       data:  { ports: 4, speedGbps: 200 },
@@ -1158,16 +1215,17 @@ const SWITCH_PRESETS = {
   ]
 };
 const CATEGORY_META = {
-  gpu_server:   { label: 'AI GPU 算力节点', short: 'GPU 集群' },
-  cpu_server:   { label: '通用 CPU 节点',   short: 'CPU 集群' },
-  storage_node: { label: '高性能存储节点',  short: '存储集群' },
-  ops_node:     { label: '运维管控节点',    short: '运维集群' }
+  gpu_server:    { label: 'AI GPU 算力节点',   short: 'GPU 集群' },
+  cpu_server:    { label: '通用 CPU 节点',     short: 'CPU 集群' },
+  param_storage: { label: '高性能入参存储节点', short: '入参存储池' },
+  storage_node:  { label: '数据面存储节点',    short: '存储集群' },
+  ops_node:      { label: '运维管控节点',      short: '运维集群' }
 };
 
 
 // === data/presets.js ===
 /**
- * 4 套典型智算数据中心规模一键预设方案
+ * 6 套典型智算数据中心规模一键预设方案（含全量存储入参与双存储池标杆方案）
  */
 const PRESET_SCENARIOS = {
   small_64gpu: {
@@ -1195,7 +1253,9 @@ const PRESET_SCENARIOS = {
         paramPlaneTopology: 'rail_optimized_2tier',
         railsCount: 8,
         podSize: 32,
+        paramStorageMode: 'dedicated',
         storagePlaneMode: 'single_tier',
+        autoHideEmptyDataPlane: true,
         coreRedundancy: 'mlag',
         enableWanZone: true
       },
@@ -1251,7 +1311,8 @@ const PRESET_SCENARIOS = {
         paramPlane: {
           core:  { enabled: false, model: '64×200GE Core', count: 0, ports: 64, speedGbps: 200 },
           spine: { model: '32×200GE 无损交换机', count: 2, ports: 32, speedGbps: 200 },
-          leaf:  { model: '32×200GE 无损交换机', count: 4, downlinkPorts: 16, uplinkPorts: 16, speedGbps: 200 }
+          leaf:  { model: '32×200GE 无损交换机', count: 4, downlinkPorts: 16, uplinkPorts: 16, speedGbps: 200 },
+          storageLeaf: { enabled: false, model: '32×200GE 无损存储接入交换机', count: 0, downlinkPorts: 16, uplinkPorts: 16, speedGbps: 200, mlag: true }
         },
         dataPlane: {
           spine: { model: '32×100GE 存储核心', count: 0, ports: 32, speedGbps: 100 },
@@ -1264,6 +1325,121 @@ const PRESET_SCENARIOS = {
         mgmtPlane: {
           agg:  { enabled: false, model: '24×10GE 管理汇聚', count: 0, downlinkPorts: 24, downlinkSpeed: 10, uplinkPorts: 4, uplinkSpeed: 25 },
           leaf: { model: '48×1GE电 + 4×10GE光 OOB ToR', count: 2, downlinkPorts: 48, downlinkSpeed: 1, uplinkPorts: 4, uplinkSpeed: 10 }
+        }
+      }
+    }
+  },
+
+  all_in_param_256gpu: {
+    id: 'all_in_param_256gpu',
+    label: '全量存储入参精简集群（32台256卡 · 无独立数据面）',
+    config: {
+      projectMeta: {
+        title: '智算中心 256卡全量存储入参（无独立数据面）组网拓扑图',
+        subtitle: '400GE RoCEv2 算存一体化参数面 · 独立 Param-Sto-Leaf 分池 · 极简四平面',
+        version: 'v1.0',
+        theme: 'light',
+        displayMode: 'representative',
+        linkStyle: 'clos',
+        mgmtLinkStyle: 'bus_dashed',
+        showLinkLabels: true
+      },
+      visiblePlanes: {
+        core: true,
+        param: true,
+        data: true,
+        biz: true,
+        mgmt: true
+      },
+      architecturePolicy: {
+        paramPlaneTopology: 'rail_optimized_2tier',
+        railsCount: 8,
+        podSize: 32,
+        paramStorageMode: 'dedicated',
+        storagePlaneMode: 'none',
+        autoHideEmptyDataPlane: true,
+        coreRedundancy: 'mlag',
+        enableWanZone: true
+      },
+      servers: [
+        {
+          id: 'srv_gpu_1',
+          category: 'gpu_server',
+          name: 'AI 训推旗舰 GPU 服务器',
+          model: '8×GPU 旗舰服务器 (400G RoCEv2 算存合一)',
+          count: 32,
+          nics: {
+            param: { ports: 8, speedGbps: 400 },
+            data:  { ports: 0, speedGbps: 0 },
+            biz:   { ports: 2, speedGbps: 25 },
+            mgmt:  { ports: 1, speedGbps: 1 }
+          }
+        },
+        {
+          id: 'srv_param_sto_1',
+          category: 'param_storage',
+          name: '高性能入参全闪存储集群',
+          model: 'NVMe 全闪训推存储节点 (GPUDirect/3FS/A800级)',
+          count: 8,
+          nics: {
+            param: { ports: 4, speedGbps: 400 },
+            data:  { ports: 0, speedGbps: 0 },
+            biz:   { ports: 2, speedGbps: 25 },
+            mgmt:  { ports: 1, speedGbps: 1 }
+          }
+        },
+        {
+          id: 'srv_cpu_1',
+          category: 'cpu_server',
+          name: '通用计算与调度节点',
+          model: '2U 双路通用服务器 (K8s/Slurm)',
+          count: 8,
+          nics: {
+            param: { ports: 0, speedGbps: 0 },
+            data:  { ports: 0, speedGbps: 0 },
+            biz:   { ports: 2, speedGbps: 25 },
+            mgmt:  { ports: 1, speedGbps: 1 }
+          }
+        },
+        {
+          id: 'srv_ops_1',
+          category: 'ops_node',
+          name: '运维与带外管控服务器',
+          model: '2U 网管/监控/堡垒机节点',
+          count: 2,
+          nics: {
+            param: { ports: 0, speedGbps: 0 },
+            data:  { ports: 0, speedGbps: 0 },
+            biz:   { ports: 2, speedGbps: 25 },
+            mgmt:  { ports: 2, speedGbps: 1 }
+          }
+        }
+      ],
+      networkDevices: {
+        wanAndCore: {
+          wanType: '互联网多线 BGP + 政企云专线',
+          routers:   { enabled: true, model: '高端核心出口路由器', count: 2, uplinkSpeed: 100 },
+          firewalls: { enabled: true, model: '百G数据中心防火墙 (HA)', count: 2, deployMode: 'inline_ha' },
+          loadBalancers: { enabled: false, model: '应用交付 LB (旁挂)', count: 2 },
+          coreSwitches: { model: '框式核心交换机 (32×100G + 8×400G)', count: 2, downlinkPorts: 32, downlinkSpeed: 100 }
+        },
+        paramPlane: {
+          core:  { enabled: false, model: '64×400GE Core', count: 0, ports: 64, speedGbps: 400 },
+          spine: { model: '64×400GE 无损智算交换机', count: 6, ports: 64, speedGbps: 400 },
+          leaf:  { model: '64×400GE 无损智算交换机', count: 8, downlinkPorts: 32, uplinkPorts: 32, speedGbps: 400 },
+          storageLeaf: { enabled: true, model: '32×400GE 无损存储接入交换机', count: 2, downlinkPorts: 16, uplinkPorts: 16, speedGbps: 400, mlag: true }
+        },
+        dataPlane: {
+          spine: { model: '64×200GE 高速存储核心', count: 0, ports: 64, speedGbps: 200 },
+          leaf:  { model: '48×200GE 存储接入交换机', count: 0, downlinkPorts: 32, uplinkPorts: 16, speedGbps: 200 }
+        },
+        bizPlane: {
+          agg:  { enabled: false, model: '32×100GE 业务汇聚交换机', count: 0, downlinkPorts: 28, uplinkPorts: 4, speedGbps: 100 },
+          leaf: { model: '48×25GE + 8×100GE 业务 ToR', count: 4, downlinkPorts: 48, downlinkSpeed: 25, uplinkPorts: 8, uplinkSpeed: 100 }
+        },
+        mgmtPlane: {
+          agg:  { enabled: false, model: '24×10GE + 4×25GE 管理汇聚', count: 0, downlinkPorts: 24, downlinkSpeed: 10, uplinkPorts: 4, uplinkSpeed: 25 },
+          leaf: { model: '48×1GE电 + 4×10GE光 带外 OOB ToR', count: 2, downlinkPorts: 48, downlinkSpeed: 1, uplinkPorts: 4, uplinkSpeed: 10 }
         }
       }
     }
@@ -1294,7 +1470,9 @@ const PRESET_SCENARIOS = {
         paramPlaneTopology: 'rail_optimized_2tier',
         railsCount: 8,
         podSize: 64,
+        paramStorageMode: 'dedicated',
         storagePlaneMode: 'dedicated',
+        autoHideEmptyDataPlane: true,
         coreRedundancy: 'mlag',
         enableWanZone: true
       },
@@ -1363,7 +1541,8 @@ const PRESET_SCENARIOS = {
         paramPlane: {
           core:  { enabled: false, model: '64×400GE Core', count: 0, ports: 64, speedGbps: 400 },
           spine: { model: '64×400GE 无损智算交换机', count: 8, ports: 64, speedGbps: 400 },
-          leaf:  { model: '64×400GE 无损智算交换机', count: 16, downlinkPorts: 32, uplinkPorts: 32, speedGbps: 400 }
+          leaf:  { model: '64×400GE 无损智算交换机', count: 16, downlinkPorts: 32, uplinkPorts: 32, speedGbps: 400 },
+          storageLeaf: { enabled: false, model: '32×400GE 无损存储接入交换机', count: 0, downlinkPorts: 16, uplinkPorts: 16, speedGbps: 400, mlag: true }
         },
         dataPlane: {
           spine: { model: '64×200GE 高速存储核心', count: 2, ports: 64, speedGbps: 200 },
@@ -1406,7 +1585,9 @@ const PRESET_SCENARIOS = {
         paramPlaneTopology: 'rail_optimized_2tier',
         railsCount: 8,
         podSize: 64,
+        paramStorageMode: 'dedicated',
         storagePlaneMode: 'dedicated',
+        autoHideEmptyDataPlane: true,
         coreRedundancy: 'mlag',
         enableWanZone: true
       },
@@ -1475,11 +1656,140 @@ const PRESET_SCENARIOS = {
         paramPlane: {
           core:  { enabled: false, model: '64×400GE Core', count: 0, ports: 64, speedGbps: 400 },
           spine: { model: '64×400GE 无损智算交换机', count: 16, ports: 64, speedGbps: 400 },
-          leaf:  { model: '64×400GE 无损智算交换机', count: 32, downlinkPorts: 32, uplinkPorts: 32, speedGbps: 400 }
+          leaf:  { model: '64×400GE 无损智算交换机', count: 32, downlinkPorts: 32, uplinkPorts: 32, speedGbps: 400 },
+          storageLeaf: { enabled: false, model: '32×400GE 无损存储接入交换机', count: 0, downlinkPorts: 16, uplinkPorts: 16, speedGbps: 400, mlag: true }
         },
         dataPlane: {
           spine: { model: '64×200GE 存储核心交换机', count: 4, ports: 64, speedGbps: 200 },
           leaf:  { model: '48×200GE 存储接入交换机', count: 12, downlinkPorts: 32, uplinkPorts: 16, speedGbps: 200 }
+        },
+        bizPlane: {
+          agg:  { enabled: true, model: '32×100GE 业务汇聚交换机', count: 2, downlinkPorts: 28, uplinkPorts: 4, speedGbps: 100 },
+          leaf: { model: '48×25GE + 8×100GE 业务接入 ToR', count: 8, downlinkPorts: 48, downlinkSpeed: 25, uplinkPorts: 8, uplinkSpeed: 100 }
+        },
+        mgmtPlane: {
+          agg:  { enabled: true, model: '24×10GE + 4×25GE 管理汇聚', count: 2, downlinkPorts: 24, downlinkSpeed: 10, uplinkPorts: 4, uplinkSpeed: 25 },
+          leaf: { model: '48×1GE电 + 4×10GE光 带外 OOB ToR', count: 6, downlinkPorts: 48, downlinkSpeed: 1, uplinkPorts: 4, uplinkSpeed: 10 }
+        }
+      }
+    }
+  },
+
+  param_sto_1024gpu: {
+    id: 'param_sto_1024gpu',
+    label: '千卡双存储池集群（128台1024卡 · 入参全闪+数据面）',
+    config: {
+      projectMeta: {
+        title: '千卡训推双存储池（128节点/1024卡 · 高性能存储入参）组网拓扑图',
+        subtitle: '400GE RoCEv2 参数面双子池（Param-Leaf + Param-Sto-Leaf）· 数据面温冷存储并存',
+        version: 'v1.0',
+        theme: 'light',
+        displayMode: 'representative',
+        linkStyle: 'clos',
+        mgmtLinkStyle: 'bus_dashed',
+        showLinkLabels: true
+      },
+      visiblePlanes: {
+        core: true,
+        param: true,
+        data: true,
+        biz: true,
+        mgmt: true
+      },
+      architecturePolicy: {
+        paramPlaneTopology: 'rail_optimized_2tier',
+        railsCount: 8,
+        podSize: 64,
+        paramStorageMode: 'dedicated',
+        storagePlaneMode: 'dedicated',
+        autoHideEmptyDataPlane: true,
+        coreRedundancy: 'mlag',
+        enableWanZone: true
+      },
+      servers: [
+        {
+          id: 'srv_gpu_1',
+          category: 'gpu_server',
+          name: 'AI 训推旗舰 GPU 服务器',
+          model: '8×GPU 旗舰服务器 (H800/昇腾910B级)',
+          count: 128,
+          nics: {
+            param: { ports: 8, speedGbps: 400 },
+            data:  { ports: 2, speedGbps: 200 },
+            biz:   { ports: 2, speedGbps: 25 },
+            mgmt:  { ports: 1, speedGbps: 1 }
+          }
+        },
+        {
+          id: 'srv_param_sto_1',
+          category: 'param_storage',
+          name: '高性能入参全闪存储集群',
+          model: 'NVMe 全闪训推缓存节点 (GPUDirect/3FS/A800级)',
+          count: 8,
+          nics: {
+            param: { ports: 4, speedGbps: 400 },
+            data:  { ports: 0, speedGbps: 0 },
+            biz:   { ports: 2, speedGbps: 25 },
+            mgmt:  { ports: 1, speedGbps: 1 }
+          }
+        },
+        {
+          id: 'srv_cpu_1',
+          category: 'cpu_server',
+          name: '通用计算与推理网关节点',
+          model: '2U 双路通用服务器',
+          count: 16,
+          nics: {
+            param: { ports: 0, speedGbps: 0 },
+            data:  { ports: 2, speedGbps: 100 },
+            biz:   { ports: 2, speedGbps: 25 },
+            mgmt:  { ports: 1, speedGbps: 1 }
+          }
+        },
+        {
+          id: 'srv_sto_1',
+          category: 'storage_node',
+          name: '数据面容量型并行存储节点',
+          model: '分布式混闪/全闪容量存储节点',
+          count: 16,
+          nics: {
+            param: { ports: 0, speedGbps: 0 },
+            data:  { ports: 2, speedGbps: 200 },
+            biz:   { ports: 2, speedGbps: 25 },
+            mgmt:  { ports: 1, speedGbps: 1 }
+          }
+        },
+        {
+          id: 'srv_ops_1',
+          category: 'ops_node',
+          name: '运维与带外管控集群',
+          model: '2U 监控/Telemetry/堡垒机',
+          count: 4,
+          nics: {
+            param: { ports: 0, speedGbps: 0 },
+            data:  { ports: 0, speedGbps: 0 },
+            biz:   { ports: 2, speedGbps: 25 },
+            mgmt:  { ports: 2, speedGbps: 1 }
+          }
+        }
+      ],
+      networkDevices: {
+        wanAndCore: {
+          wanType: '互联网多线 BGP + 政企高速云专线',
+          routers:   { enabled: true, model: '高端核心出口路由器 (400G)', count: 2, uplinkSpeed: 100 },
+          firewalls: { enabled: true, model: '数据中心高吞吐防火墙 (HA)', count: 2, deployMode: 'inline_ha' },
+          loadBalancers: { enabled: true, model: '应用交付 LB (旁挂)', count: 2 },
+          coreSwitches: { model: '框式核心交换机 (32×100G + 8×400G)', count: 2, downlinkPorts: 32, downlinkSpeed: 100 }
+        },
+        paramPlane: {
+          core:  { enabled: false, model: '64×400GE Core', count: 0, ports: 64, speedGbps: 400 },
+          spine: { model: '64×400GE 无损智算交换机', count: 18, ports: 64, speedGbps: 400 },
+          leaf:  { model: '64×400GE 无损智算交换机', count: 32, downlinkPorts: 32, uplinkPorts: 32, speedGbps: 400 },
+          storageLeaf: { enabled: true, model: '32×400GE 无损存储接入交换机', count: 2, downlinkPorts: 16, uplinkPorts: 16, speedGbps: 400, mlag: true }
+        },
+        dataPlane: {
+          spine: { model: '64×200GE 存储核心交换机', count: 4, ports: 64, speedGbps: 200 },
+          leaf:  { model: '48×200GE 存储接入交换机', count: 10, downlinkPorts: 32, uplinkPorts: 16, speedGbps: 200 }
         },
         bizPlane: {
           agg:  { enabled: true, model: '32×100GE 业务汇聚交换机', count: 2, downlinkPorts: 28, uplinkPorts: 4, speedGbps: 100 },
@@ -1518,7 +1828,9 @@ const PRESET_SCENARIOS = {
         paramPlaneTopology: 'rail_optimized_3tier',
         railsCount: 8,
         podSize: 128,
+        paramStorageMode: 'dedicated',
         storagePlaneMode: 'dedicated',
+        autoHideEmptyDataPlane: true,
         coreRedundancy: 'mlag',
         enableWanZone: true
       },
@@ -1574,7 +1886,8 @@ const PRESET_SCENARIOS = {
         paramPlane: {
           core:  { enabled: true, model: '64×400GE 参数面 Core', count: 32, ports: 64, speedGbps: 400 },
           spine: { model: '64×400GE 参数面 Spine (4 Pod)', count: 64, ports: 64, speedGbps: 400 },
-          leaf:  { model: '64×400GE 参数面 Leaf', count: 128, downlinkPorts: 32, uplinkPorts: 32, speedGbps: 400 }
+          leaf:  { model: '64×400GE 参数面 Leaf', count: 128, downlinkPorts: 32, uplinkPorts: 32, speedGbps: 400 },
+          storageLeaf: { enabled: false, model: '32×400GE 无损存储接入交换机', count: 0, downlinkPorts: 16, uplinkPorts: 16, speedGbps: 400, mlag: true }
         },
         dataPlane: {
           spine: { model: '64×200GE 存储 Spine', count: 12, ports: 64, speedGbps: 200 },
@@ -1628,18 +1941,21 @@ function validateAndSummarize(config) {
   let totalGpuServers = 0;
   let totalGpuCards = 0;
   let totalCpuServers = 0;
+  let totalParamStorageNodes = 0;
   let totalStorageNodes = 0;
   let totalOpsNodes = 0;
 
-  let reqParamPorts = 0;
-  let reqParamBw = 0;
+  let reqParamCalcPorts = 0;
+  let reqParamCalcBw = 0;
+  let reqParamStoPorts = 0;
+  let reqParamStoBw = 0;
   let reqDataPorts = 0;
   let reqDataBw = 0;
   let reqBizPorts = 0;
   let reqBizBw = 0;
   let reqSrvMgmtPorts = 0;
 
-  const cableStats = {}; // key: `${speed}GE_${plane}` -> { speed, plane, links, modules, media }
+  const cableStats = {}; // key: `${plane}_${speedGbps}` -> { speedGbps, plane, links, transceivers, media }
 
   function addLinks(plane, speedGbps, count, mediaHint) {
     if (!count || count <= 0 || !speedGbps) return;
@@ -1676,6 +1992,8 @@ function validateAndSummarize(config) {
       totalGpuCards += c * (pPorts >= 8 ? 8 : pPorts >= 4 ? 4 : pPorts > 0 ? pPorts * 2 : 8);
     } else if (s.category === 'cpu_server') {
       totalCpuServers += c;
+    } else if (s.category === 'param_storage') {
+      totalParamStorageNodes += c;
     } else if (s.category === 'storage_node') {
       totalStorageNodes += c;
     } else {
@@ -1690,8 +2008,16 @@ function validateAndSummarize(config) {
     const bS = num(s.nics?.biz?.speedGbps);
     const mP = num(s.nics?.mgmt?.ports);
 
-    reqParamPorts += c * pP;
-    reqParamBw += c * pP * pS;
+    const isParamStorageNode = (s.category === 'param_storage' || s.category === 'storage_node') && pP > 0;
+    if (isParamStorageNode) {
+      reqParamStoPorts += c * pP;
+      reqParamStoBw += c * pP * pS;
+      addLinks('高性能存储入参接入', pS, c * pP);
+    } else if (pP > 0) {
+      reqParamCalcPorts += c * pP;
+      reqParamCalcBw += c * pP * pS;
+      addLinks('参数面计算接入', pS, c * pP);
+    }
 
     if (policy.storagePlaneMode === 'converged') {
       reqBizPorts += c * (bP + dP);
@@ -1702,14 +2028,18 @@ function validateAndSummarize(config) {
       reqDataBw += c * dP * dS;
       reqBizPorts += c * bP;
       reqBizBw += c * bP * bS;
-      addLinks('数据面接入', dS, c * dP);
+      if (policy.storagePlaneMode !== 'none') {
+        addLinks('数据面接入', dS, c * dP);
+      }
       addLinks('业务面接入', bS, c * bP);
     }
 
-    reqParamPorts > 0 && addLinks('参数面接入', pS, c * pP);
     reqSrvMgmtPorts += c * mP;
     addLinks('带外管理(BMC)', 1, c * mP);
   }
+
+  const reqParamPorts = reqParamCalcPorts + reqParamStoPorts;
+  const reqParamBw = reqParamCalcBw + reqParamStoBw;
 
   // 2. 统计网络设备总数（同时用于管理面 Mgmt 端口自动核算）
   const wan = net.wanAndCore || {};
@@ -1717,6 +2047,8 @@ function validateAndSummarize(config) {
   const data = net.dataPlane || {};
   const biz = net.bizPlane || {};
   const mgmt = net.mgmtPlane || {};
+
+  const paramStorageMode = policy.paramStorageMode === 'shared' ? 'shared' : 'dedicated';
 
   const routerCount = wan.routers?.enabled ? num(wan.routers.count) : 0;
   const fwCount = wan.firewalls?.enabled ? num(wan.firewalls.count) : 0;
@@ -1726,9 +2058,10 @@ function validateAndSummarize(config) {
   const paramCoreCount = (policy.paramPlaneTopology === 'rail_optimized_3tier' || param.core?.enabled) ? num(param.core?.count) : 0;
   const paramSpineCount = num(param.spine?.count);
   const paramLeafCount = num(param.leaf?.count);
+  const paramStoLeafCount = paramStorageMode === 'dedicated' ? num(param.storageLeaf?.count) : 0;
 
   const dataSpineCount = policy.storagePlaneMode === 'dedicated' ? num(data.spine?.count) : 0;
-  const dataLeafCount = policy.storagePlaneMode === 'converged' ? 0 : num(data.leaf?.count);
+  const dataLeafCount = (policy.storagePlaneMode === 'converged' || policy.storagePlaneMode === 'none') ? 0 : num(data.leaf?.count);
 
   const bizAggCount = biz.agg?.enabled ? num(biz.agg.count) : 0;
   const bizLeafCount = num(biz.leaf?.count);
@@ -1738,14 +2071,14 @@ function validateAndSummarize(config) {
 
   const totalSwitches =
     coreCount +
-    paramCoreCount + paramSpineCount + paramLeafCount +
+    paramCoreCount + paramSpineCount + paramLeafCount + paramStoLeafCount +
     dataSpineCount + dataLeafCount +
     bizAggCount + bizLeafCount +
     mgmtAggCount + mgmtLeafCount;
 
   const totalNetMgmtPorts =
     routerCount + fwCount + lbCount + coreCount +
-    paramCoreCount + paramSpineCount + paramLeafCount +
+    paramCoreCount + paramSpineCount + paramLeafCount + paramStoLeafCount +
     dataSpineCount + dataLeafCount +
     bizAggCount + bizLeafCount + mgmtAggCount;
 
@@ -1755,71 +2088,160 @@ function validateAndSummarize(config) {
   const alerts = [];
   const planeStatus = {};
 
-  // 3. 参数面校验
+  // 3. 参数面校验（支持计算 Leaf 与独立 Param-Sto-Leaf 分池 / 混插双模式）
   const pLeafDownCap = paramLeafCount * num(param.leaf?.downlinkPorts, 32);
   const pLeafUpCap = paramLeafCount * num(param.leaf?.uplinkPorts, 32);
-  const pSpineCap = paramSpineCount * num(param.spine?.ports, 64);
-  const pSpeed = num(param.leaf?.speedGbps, 400);
-  const pFabricLinks = Math.min(pLeafUpCap, pSpineCap);
-  const pRatio = formatRatio(reqParamBw, pFabricLinks * pSpeed);
-  const pUtil = pLeafDownCap > 0 ? Math.round((reqParamPorts / pLeafDownCap) * 100) : 0;
+  const pLeafSpeed = num(param.leaf?.speedGbps, 400);
+
+  const pStoLeafDownCap = paramStoLeafCount * num(param.storageLeaf?.downlinkPorts, 16);
+  const pStoLeafUpCap = paramStoLeafCount * num(param.storageLeaf?.uplinkPorts, 16);
+  const pStoLeafSpeed = num(param.storageLeaf?.speedGbps, pLeafSpeed);
+
+  const pSpinePorts = num(param.spine?.ports, 64);
+  const pSpineSpeed = num(param.spine?.speedGbps, pLeafSpeed);
+  const pSpineCap = paramSpineCount * pSpinePorts;
+
+  const pTotalDownCap = paramStorageMode === 'dedicated' ? (pLeafDownCap + pStoLeafDownCap) : pLeafDownCap;
+  const bwUpPlan = paramStorageMode === 'dedicated'
+    ? (pLeafUpCap * pLeafSpeed + pStoLeafUpCap * pStoLeafSpeed)
+    : (pLeafUpCap * pLeafSpeed);
+  const bwSpine = pSpineCap * pSpineSpeed;
+  const pRatio = formatRatio(reqParamBw, Math.min(bwUpPlan, bwSpine));
+
+  const calcReqTarget = paramStorageMode === 'dedicated' ? reqParamCalcPorts : reqParamPorts;
+  const pCalcUtil = pLeafDownCap > 0 ? Math.round((calcReqTarget / pLeafDownCap) * 100) : 0;
+  const pStoUtil = pStoLeafDownCap > 0 ? Math.round((reqParamStoPorts / pStoLeafDownCap) * 100) : 0;
+  const pUtil = pTotalDownCap > 0 ? Math.round((reqParamPorts / pTotalDownCap) * 100) : 0;
 
   let pState = 'ok';
-  if (reqParamPorts > 0) {
-    if (pLeafDownCap < reqParamPorts) {
+  let pDeficit = 0;
+
+  if (reqParamPorts > 0 || paramStoLeafCount > 0) {
+    if (pLeafDownCap < calcReqTarget) {
       pState = 'err';
+      pDeficit += (calcReqTarget - pLeafDownCap);
       alerts.push({
         level: 'err',
         plane: '参数面',
-        message: `参数面 Leaf 下行端口不足：需要 ${reqParamPorts} 口，当前仅 ${pLeafDownCap} 口（缺口 ${reqParamPorts - pLeafDownCap} 口）。`
+        message: paramStorageMode === 'shared'
+          ? `参数面 Leaf（计算+入参混插）下行端口不足：需要 ${calcReqTarget} 口（计算${reqParamCalcPorts}+入参${reqParamStoPorts}），当前仅 ${pLeafDownCap} 口（缺口 ${calcReqTarget - pLeafDownCap} 口）。`
+          : `参数面计算 Leaf 下行端口不足：需要 ${calcReqTarget} 口，当前仅 ${pLeafDownCap} 口（缺口 ${calcReqTarget - pLeafDownCap} 口）。`
       });
     }
-    if (paramSpineCount > 0 && pSpineCap < pLeafUpCap) {
+
+    if (paramStorageMode === 'dedicated') {
+      if (reqParamStoPorts > 0 && pStoLeafDownCap < reqParamStoPorts) {
+        pState = 'err';
+        pDeficit += (reqParamStoPorts - pStoLeafDownCap);
+        alerts.push({
+          level: 'err',
+          plane: '参数面',
+          message: `参数面存储 Leaf (Param-Sto-Leaf) 下行端口不足：需要 ${reqParamStoPorts} 口，当前仅 ${pStoLeafDownCap} 口（缺口 ${reqParamStoPorts - pStoLeafDownCap} 口）。`
+        });
+      }
+      if (paramStoLeafCount > 0 && paramStoLeafCount % 2 !== 0) {
+        if (pState === 'ok') pState = 'warn';
+        alerts.push({
+          level: 'warn',
+          plane: '参数面',
+          message: `参数面存储 Leaf (Param-Sto-Leaf) 数量为奇数（${paramStoLeafCount}台），建议成对偶数部署（≥2 台）以满足存储双归 M-LAG / 多路径高可用。`
+        });
+      }
+    }
+
+    if (paramSpineCount > 0 && bwSpine < bwUpPlan) {
       if (pState !== 'err') pState = 'warn';
       alerts.push({
         level: 'warn',
         plane: '参数面',
-        message: `参数面 Spine 总端口（${pSpineCap}）小于 Leaf 上联规划端口（${pLeafUpCap}），实际收敛比为 ${pRatio}。`
+        message: `参数面 Spine 总上联带宽（${bwSpine}G）小于 Leaf 规划总上联带宽（${bwUpPlan}G），实际联合收敛比为 ${pRatio}。`
       });
     }
+
+    const totalParamLeaves = paramLeafCount + paramStoLeafCount;
+    if (paramCoreCount === 0 && paramSpineCount > 0 && totalParamLeaves > 0 && pSpinePorts < totalParamLeaves) {
+      if (pState !== 'err') pState = 'warn';
+      alerts.push({
+        level: 'warn',
+        plane: '参数面',
+        message: `单台参数面 Spine 端口数（${pSpinePorts}）小于 Leaf 总数（${totalParamLeaves}台），二层架构无法实现全互联单跳直达，建议升级高密 Spine 或启用三层 Core-Spine-Leaf。`
+      });
+    }
+
+    // Rail 轨整除校验：严格仅针对计算 Leaf 台数，不混入独立 Param-Sto-Leaf 台数
     const rails = num(policy.railsCount, 8);
     if (policy.paramPlaneTopology?.includes('rail') && rails > 0 && paramLeafCount > 0 && paramLeafCount % rails !== 0) {
       if (pState === 'ok') pState = 'warn';
       alerts.push({
         level: 'warn',
         plane: '参数面',
-        message: `已开启 ${rails} 轨 Rail-Optimized 架构，但参数面 Leaf 数量（${paramLeafCount}台）不是 ${rails} 的整数倍，建议调整为 ${Math.ceil(paramLeafCount / rails) * rails} 台。`
+        message: `已开启 ${rails} 轨 Rail-Optimized 架构，但参数面计算 Leaf 数量（${paramLeafCount}台）不是 ${rails} 的整数倍，建议调整为 ${Math.ceil(paramLeafCount / rails) * rails} 台。`
       });
     }
-    addLinks('参数面 Spine-Leaf 互联', pSpeed, pFabricLinks);
-    if (paramCoreCount > 0) {
-      const pCoreLinks = Math.min(paramCoreCount * num(param.core?.ports, 64), Math.floor(pSpineCap / 2));
-      addLinks('参数面 Core-Spine 互联', num(param.core?.speedGbps, pSpeed), pCoreLinks);
+
+    if (paramSpineCount > 0) {
+      const pFabricCalcLinks = Math.min(pLeafUpCap, pSpineCap);
+      addLinks('参数面 Spine-Leaf 互联', pLeafSpeed, pFabricCalcLinks);
+      if (paramStorageMode === 'dedicated' && paramStoLeafCount > 0) {
+        const remSpine = Math.max(0, pSpineCap - pFabricCalcLinks);
+        const pFabricStoLinks = remSpine > 0 ? Math.min(pStoLeafUpCap, remSpine) : Math.min(pStoLeafUpCap, pSpineCap);
+        addLinks('高性能存储入参 Spine-StoLeaf 互联', pStoLeafSpeed, pFabricStoLinks);
+      }
+      if (paramCoreCount > 0) {
+        const pCoreLinks = Math.min(paramCoreCount * num(param.core?.ports, 64), Math.floor(pSpineCap / 2));
+        addLinks('参数面 Core-Spine 互联', num(param.core?.speedGbps, pLeafSpeed), pCoreLinks);
+      }
     }
   }
+
   planeStatus.param = {
     state: pState,
     reqPorts: reqParamPorts,
-    capPorts: pLeafDownCap,
+    reqCalcPorts: reqParamCalcPorts,
+    reqStoPorts: reqParamStoPorts,
+    capPorts: pTotalDownCap,
+    capCalcPorts: pLeafDownCap,
+    capStoPorts: pStoLeafDownCap,
     utilPct: pUtil,
+    calcUtilPct: pCalcUtil,
+    stoUtilPct: pStoUtil,
     ratio: pRatio,
-    switches: paramCoreCount + paramSpineCount + paramLeafCount,
-    summary: pState === 'err' ? `缺口 ${reqParamPorts - pLeafDownCap} 口` : `${pUtil}% · ${pRatio.split(' ')[0] === '1' ? pRatio.replace(' (无收敛)', '') : pRatio}`
+    switches: paramCoreCount + paramSpineCount + paramLeafCount + paramStoLeafCount,
+    summary: pState === 'err'
+      ? `缺口 ${pDeficit} 口`
+      : `${pUtil}% · ${pRatio.split(' ')[0] === '1' ? pRatio.replace(' (无收敛)', '') : pRatio}`
   };
 
-  // 4. 数据面校验
+  // 4. 数据面校验（支持独立二层 / 单层 / 融合 / 全量入参免建 none）
   let dState = 'ok';
   const dLeafDownCap = dataLeafCount * num(data.leaf?.downlinkPorts, 32);
   const dLeafUpCap = dataLeafCount * num(data.leaf?.uplinkPorts, 16);
   const dSpineCap = dataSpineCount * num(data.spine?.ports, 64);
   const dSpeed = num(data.leaf?.speedGbps, 200);
+  const isDataAutoHidden = policy.storagePlaneMode === 'none' ||
+    (policy.autoHideEmptyDataPlane !== false && reqDataPorts === 0 && dataLeafCount === 0);
   const dFabricLinks = policy.storagePlaneMode === 'dedicated' ? Math.min(dLeafUpCap, dSpineCap) : 0;
-  const dRatio = policy.storagePlaneMode === 'dedicated'
-    ? formatRatio(reqDataBw, dFabricLinks * dSpeed)
-    : (policy.storagePlaneMode === 'single_tier' ? '单层直连' : '已融合至业务面');
+  const dRatio = policy.storagePlaneMode === 'converged'
+    ? '已融合至业务面'
+    : (isDataAutoHidden && reqDataPorts === 0)
+      ? '全量入参免建'
+      : policy.storagePlaneMode === 'dedicated'
+        ? formatRatio(reqDataBw, dFabricLinks * dSpeed)
+        : policy.storagePlaneMode === 'single_tier'
+          ? '单层直连'
+          : '全量入参免建';
   const dUtil = dLeafDownCap > 0 ? Math.round((reqDataPorts / dLeafDownCap) * 100) : 0;
 
-  if (policy.storagePlaneMode !== 'converged' && reqDataPorts > 0) {
+  if (policy.storagePlaneMode === 'none') {
+    if (reqDataPorts > 0) {
+      dState = 'warn';
+      alerts.push({
+        level: 'warn',
+        plane: '数据面',
+        message: `数据面已设为「不建独立数据面（全量存储入参）」，但当前仍有 ${reqDataPorts} 个数据面网卡口未清零，建议将存储迁移至参数面入参或恢复独立数据面。`
+      });
+    }
+  } else if (policy.storagePlaneMode !== 'converged' && reqDataPorts > 0) {
     if (dLeafDownCap < reqDataPorts) {
       dState = 'err';
       alerts.push({
@@ -1847,7 +2269,11 @@ function validateAndSummarize(config) {
     switches: dataSpineCount + dataLeafCount,
     summary: policy.storagePlaneMode === 'converged'
       ? '融合模式'
-      : (dState === 'err' ? `缺口 ${reqDataPorts - dLeafDownCap} 口` : `${dUtil}% · ${dRatio}`)
+      : (isDataAutoHidden && reqDataPorts === 0)
+        ? '全量入参免建'
+        : policy.storagePlaneMode === 'none'
+          ? '免建(有待迁移口)'
+          : (dState === 'err' ? `缺口 ${reqDataPorts - dLeafDownCap} 口` : `${dUtil}% · ${dRatio}`)
   };
 
   // 5. 业务面校验
@@ -1947,12 +2373,14 @@ function validateAndSummarize(config) {
   const deviceBom = [];
   for (const s of servers) {
     if (num(s.count) > 0) {
+      const isParamStoSrv = (s.category === 'param_storage' || s.category === 'storage_node') && num(s.nics?.param?.ports) > 0;
+      const paramLabel = isParamStoSrv ? '入参' : '参数';
       deviceBom.push({
         domain: '南向资源池',
         role: s.name,
         model: s.model,
         count: num(s.count),
-        note: `参数${num(s.nics?.param?.ports)}×${num(s.nics?.param?.speedGbps)}G / 数据${num(s.nics?.data?.ports)}×${num(s.nics?.data?.speedGbps)}G / 业务${num(s.nics?.biz?.ports)}×${num(s.nics?.biz?.speedGbps)}G`
+        note: `${paramLabel}${num(s.nics?.param?.ports)}×${num(s.nics?.param?.speedGbps)}G / 数据${num(s.nics?.data?.ports)}×${num(s.nics?.data?.speedGbps)}G / 业务${num(s.nics?.biz?.ports)}×${num(s.nics?.biz?.speedGbps)}G`
       });
     }
   }
@@ -1964,6 +2392,7 @@ function validateAndSummarize(config) {
   if (paramCoreCount > 0) deviceBom.push({ domain: '参数面', role: '参数面 Core', model: param.core.model, count: paramCoreCount, note: `${param.core.ports}×${param.core.speedGbps}GE` });
   if (paramSpineCount > 0) deviceBom.push({ domain: '参数面', role: '参数面 Spine', model: param.spine.model, count: paramSpineCount, note: `${param.spine.ports}×${param.spine.speedGbps}GE` });
   if (paramLeafCount > 0) deviceBom.push({ domain: '参数面', role: '参数面 Leaf', model: param.leaf.model, count: paramLeafCount, note: `${param.leaf.downlinkPorts}下+${param.leaf.uplinkPorts}上 (${param.leaf.speedGbps}GE)` });
+  if (paramStoLeafCount > 0) deviceBom.push({ domain: '参数面', role: '参数面存储 Leaf (Param-Sto-Leaf)', model: param.storageLeaf?.model || '32×400GE 无损存储接入交换机', count: paramStoLeafCount, note: `${num(param.storageLeaf?.downlinkPorts, 16)}下+${num(param.storageLeaf?.uplinkPorts, 16)}上 (${num(param.storageLeaf?.speedGbps, pLeafSpeed)}GE)` });
 
   if (dataSpineCount > 0) deviceBom.push({ domain: '数据面', role: '存储 Spine', model: data.spine.model, count: dataSpineCount, note: `${data.spine.ports}×${data.spine.speedGbps}GE` });
   if (dataLeafCount > 0) deviceBom.push({ domain: '数据面', role: '存储 Leaf', model: data.leaf.model, count: dataLeafCount, note: `${data.leaf.downlinkPorts}下+${data.leaf.uplinkPorts}上 (${data.leaf.speedGbps}GE)` });
@@ -1982,6 +2411,7 @@ function validateAndSummarize(config) {
       gpuServers: totalGpuServers,
       gpuCards: totalGpuCards,
       cpuServers: totalCpuServers,
+      paramStorageNodes: totalParamStorageNodes,
       storageNodes: totalStorageNodes,
       opsNodes: totalOpsNodes,
       switches: totalSwitches,
@@ -2003,26 +2433,65 @@ function autoBalanceSwitches(config) {
   const net = config.networkDevices;
   const policy = config.architecturePolicy;
 
-  // 1. 参数面配平（满足下行接入容量 + Rail 整除 + 无收敛 1:1 上联 Spine 推算）
-  const reqParam = summary.planeStatus.param.reqPorts;
-  if (reqParam > 0) {
+  if (!net.paramPlane.storageLeaf) {
+    net.paramPlane.storageLeaf = {
+      enabled: false,
+      model: '32×400GE 无损存储接入交换机',
+      count: 0,
+      downlinkPorts: 16,
+      uplinkPorts: 16,
+      speedGbps: num(net.paramPlane.leaf?.speedGbps, 400),
+      mlag: true
+    };
+  }
+
+  // 1. 参数面配平（支持独立 Param-Sto-Leaf 分池与混插合用双模式，联合推算共享 Spine）
+  const paramStorageMode = policy.paramStorageMode === 'shared' ? 'shared' : 'dedicated';
+  const reqParamTotal = summary.planeStatus.param.reqPorts;
+  const reqCalc = summary.planeStatus.param.reqCalcPorts;
+  const reqSto = summary.planeStatus.param.reqStoPorts;
+
+  if (reqParamTotal > 0) {
     const leafDown = Math.max(1, num(net.paramPlane.leaf.downlinkPorts, 32));
     const leafUp = Math.max(1, num(net.paramPlane.leaf.uplinkPorts, 32));
+    const stoLeafDown = Math.max(1, num(net.paramPlane.storageLeaf.downlinkPorts, 16));
+    const stoLeafUp = Math.max(1, num(net.paramPlane.storageLeaf.uplinkPorts, 16));
     const spinePorts = Math.max(1, num(net.paramPlane.spine.ports, 64));
     const rails = policy.paramPlaneTopology?.includes('rail') ? Math.max(1, num(policy.railsCount, 8)) : 2;
 
-    let calcLeaf = Math.ceil(reqParam / leafDown);
-    if (calcLeaf < rails && reqParam >= rails) {
-      calcLeaf = rails;
-    } else if (calcLeaf > rails) {
-      calcLeaf = Math.ceil(calcLeaf / rails) * rails;
-    } else {
-      calcLeaf = Math.max(2, calcLeaf % 2 === 0 ? calcLeaf : calcLeaf + 1);
+    const calcTarget = paramStorageMode === 'shared' ? reqParamTotal : reqCalc;
+    let calcLeaf = 0;
+    if (calcTarget > 0) {
+      calcLeaf = Math.ceil(calcTarget / leafDown);
+      if (calcLeaf < rails && calcTarget >= rails) {
+        calcLeaf = rails;
+      } else if (calcLeaf > rails) {
+        calcLeaf = Math.ceil(calcLeaf / rails) * rails;
+      } else {
+        calcLeaf = Math.max(2, calcLeaf % 2 === 0 ? calcLeaf : calcLeaf + 1);
+      }
     }
 
-    const totalUpLinks = calcLeaf * leafUp;
-    let calcSpine = Math.max(2, Math.ceil(totalUpLinks / spinePorts));
-    if (calcSpine % 2 !== 0) calcSpine += 1;
+    let calcStoLeaf = 0;
+    if (paramStorageMode === 'dedicated' && reqSto > 0) {
+      calcStoLeaf = Math.max(2, Math.ceil(reqSto / stoLeafDown));
+      if (calcStoLeaf % 2 !== 0) calcStoLeaf += 1;
+      net.paramPlane.storageLeaf.enabled = true;
+      net.paramPlane.storageLeaf.count = calcStoLeaf;
+    } else {
+      net.paramPlane.storageLeaf.enabled = false;
+      net.paramPlane.storageLeaf.count = 0;
+    }
+
+    const leafSpeed = Math.max(1, num(net.paramPlane.leaf.speedGbps, 400));
+    const stoLeafSpeed = Math.max(1, num(net.paramPlane.storageLeaf.speedGbps, leafSpeed));
+    const spineSpeed = Math.max(1, num(net.paramPlane.spine.speedGbps, leafSpeed));
+    const totalUpLinks = calcLeaf * leafUp + calcStoLeaf * stoLeafUp;
+    const bwUpPlan = calcLeaf * leafUp * leafSpeed + calcStoLeaf * stoLeafUp * stoLeafSpeed;
+    let calcSpine = totalUpLinks > 0
+      ? Math.max(2, Math.ceil(totalUpLinks / spinePorts), Math.ceil(bwUpPlan / (spinePorts * spineSpeed)))
+      : 0;
+    if (calcSpine > 0 && calcSpine % 2 !== 0) calcSpine += 1;
 
     net.paramPlane.leaf.count = calcLeaf;
     net.paramPlane.spine.count = calcSpine;
@@ -2039,13 +2508,15 @@ function autoBalanceSwitches(config) {
     }
   } else {
     net.paramPlane.leaf.count = 0;
+    net.paramPlane.storageLeaf.count = 0;
+    net.paramPlane.storageLeaf.enabled = false;
     net.paramPlane.spine.count = 0;
     net.paramPlane.core.count = 0;
   }
 
   // 2. 数据面配平
   const reqData = summary.planeStatus.data.reqPorts;
-  if (policy.storagePlaneMode !== 'converged' && reqData > 0) {
+  if (policy.storagePlaneMode !== 'converged' && policy.storagePlaneMode !== 'none' && reqData > 0) {
     const dLeafDown = Math.max(1, num(net.dataPlane.leaf.downlinkPorts, 32));
     const dLeafUp = Math.max(1, num(net.dataPlane.leaf.uplinkPorts, 16));
     const dSpinePorts = Math.max(1, num(net.dataPlane.spine.ports, 64));
@@ -2256,6 +2727,9 @@ function buildTopologyLayout(config, summary) {
   const has3TierParam = visible.param &&
     (policy.paramPlaneTopology === 'rail_optimized_3tier' || net.paramPlane?.core?.enabled) &&
     Number(net.paramPlane?.core?.count) > 0;
+  const hasParamStoLeaf = visible.param &&
+    policy.paramStorageMode !== 'shared' &&
+    Number(net.paramPlane?.storageLeaf?.count) > 0;
 
   // =========================================================================
   // 1. 预先构造四个中部平面的层级定义与槽位，基于真实内容精确计算各泳道最小所需宽度
@@ -2326,30 +2800,68 @@ function buildTopologyLayout(config, summary) {
         detail: `${net.paramPlane.spine.ports}×${net.paramPlane.spine.speedGbps}GE 无阻塞核心`
       });
     }
-    tiers.push({
+
+    const calcLeafSpec = {
       roleKey: 'leaf',
       title: 'Param-Leaf',
-      tooltipRole: '参数面 Leaf 交换机',
+      tooltipRole: '参数面计算 Leaf 交换机',
       model: net.paramPlane?.leaf?.model || '64×400GE',
       count: net.paramPlane?.leaf?.count || 0,
       railMode: isRail,
       maxExpanded: 4,
-      compactRepresentative: false,
-      utilPct: summary.planeStatus.param.utilPct,
+      compactRepresentative: hasParamStoLeaf,
+      utilPct: hasParamStoLeaf ? summary.planeStatus.param.calcUtilPct : summary.planeStatus.param.utilPct,
       uplinkLabel: `${net.paramPlane?.leaf?.uplinkPorts || 32}×${net.paramPlane?.leaf?.speedGbps || 400}GE RoCEv2`,
       detail: `下行 ${net.paramPlane?.leaf?.downlinkPorts}×${net.paramPlane?.leaf?.speedGbps}GE · 收敛比 ${summary.planeStatus.param.ratio}`
-    });
+    };
+
+    if (hasParamStoLeaf) {
+      const stoCfg = net.paramPlane.storageLeaf;
+      const stoCount = Number(stoCfg.count) || 0;
+      const stoLeafSpec = {
+        roleKey: 'sto_leaf',
+        subPlane: 'param_sto',
+        title: 'Param-Sto-Leaf',
+        tooltipRole: '参数面高性能入参存储 Leaf 交换机',
+        model: stoCfg.model || '32×400GE 无损存储接入交换机',
+        count: stoCount,
+        railMode: false,
+        showMlag: stoCfg.mlag !== false && stoCount >= 2,
+        maxExpanded: 2,
+        compactRepresentative: true,
+        utilPct: summary.planeStatus.param.stoUtilPct,
+        uplinkLabel: `${stoCfg.uplinkPorts || 16}×${stoCfg.speedGbps || 400}GE 入参上联`,
+        detail: `入参存储专池：下行 ${stoCfg.downlinkPorts || 16}×${stoCfg.speedGbps || 400}GE · 利用率 ${summary.planeStatus.param.stoUtilPct}%`
+      };
+      tiers.push({
+        dualSubPools: true,
+        roleKey: 'leaf_dual',
+        uplinkLabel: calcLeafSpec.uplinkLabel,
+        leftPool: calcLeafSpec,
+        rightPool: stoLeafSpec
+      });
+    } else {
+      tiers.push(calcLeafSpec);
+    }
+
     planeTierSpecs.param = {
-      title: `三、参数面 / 智算 RDMA 计算网${isRail ? `（${policy.railsCount || 8}轨）` : ''}`,
+      title: `三、参数面 / 智算 RDMA ${hasParamStoLeaf ? '算存' : '计算'}网${isRail ? `（${policy.railsCount || 8}轨）` : ''}`,
       badge: summary.planeStatus.param.summary,
       status: summary.planeStatus.param.state,
       highlight: true,
-      minBaseW: displayMode === 'stacked' ? 380 : 540,
+      minBaseW: displayMode === 'stacked' ? (hasParamStoLeaf ? 480 : 380) : 540,
       tiers
     };
   }
 
-  if (visible.data && policy.storagePlaneMode !== 'converged') {
+  const showDataZone = visible.data &&
+    policy.storagePlaneMode !== 'converged' &&
+    policy.storagePlaneMode !== 'none' &&
+    !(policy.autoHideEmptyDataPlane !== false &&
+      summary.planeStatus.data.reqPorts === 0 &&
+      Number(net.dataPlane?.leaf?.count || 0) === 0);
+
+  if (showDataZone) {
     const tiers = [];
     if (policy.storagePlaneMode === 'dedicated' && Number(net.dataPlane?.spine?.count) > 0) {
       tiers.push({
@@ -2423,31 +2935,69 @@ function buildTopologyLayout(config, summary) {
 
   const activeMidPlanes = ['biz', 'param', 'data', 'mgmt'].filter((k) => Boolean(planeTierSpecs[k]));
   const ellipsisW = 68;
+  const subPoolGap = 28;
   const requiredPlaneWidths = {};
 
   for (const k of activeMidPlanes) {
     const spec = planeTierSpecs[k];
     let needW = spec.minBaseW;
+    const minCardW = displayMode === 'stacked' ? 190 : 114;
     for (const tier of spec.tiers) {
-      const slots = makeDisplaySlots(tier.count, displayMode, {
-        maxExpanded: tier.maxExpanded,
-        prefix: tier.prefix || '#',
-        railMode: tier.railMode,
-        railsCount: policy.railsCount || 8,
-        compactRepresentative: tier.compactRepresentative
-      });
-      tier._slots = slots;
-      const gap = tier.showMlag && displayMode !== 'stacked' ? 22 : 12;
-      const minCardW = displayMode === 'stacked' ? 190 : 114;
-      const rowNeed = calcRowMinWidth(slots, minCardW, ellipsisW, gap, 18);
-      if (rowNeed > needW) needW = rowNeed;
+      if (tier.dualSubPools) {
+        const leftSlots = makeDisplaySlots(tier.leftPool.count, displayMode, {
+          maxExpanded: tier.leftPool.maxExpanded,
+          prefix: tier.leftPool.prefix || '#',
+          railMode: tier.leftPool.railMode,
+          railsCount: policy.railsCount || 8,
+          compactRepresentative: tier.leftPool.compactRepresentative
+        });
+        const rightSlots = makeDisplaySlots(tier.rightPool.count, displayMode, {
+          maxExpanded: tier.rightPool.maxExpanded,
+          prefix: tier.rightPool.prefix || '#',
+          railMode: false,
+          railsCount: policy.railsCount || 8,
+          compactRepresentative: tier.rightPool.compactRepresentative
+        });
+        tier.leftPool._slots = leftSlots;
+        tier.rightPool._slots = rightSlots;
+        const gapCalc = tier.leftPool.showMlag && displayMode !== 'stacked' ? 22 : 12;
+        const gapSto = tier.rightPool.showMlag && displayMode !== 'stacked' ? 22 : 12;
+        const wCalc = leftSlots.length > 0 ? calcRowMinWidth(leftSlots, minCardW, ellipsisW, gapCalc, 0) : 0;
+        const wSto = rightSlots.length > 0 ? calcRowMinWidth(rightSlots, minCardW, ellipsisW, gapSto, 0) : 0;
+        const rowNeed = wCalc + (wCalc > 0 && wSto > 0 ? subPoolGap : 0) + wSto + 36;
+        if (rowNeed > needW) needW = rowNeed;
+      } else {
+        const slots = makeDisplaySlots(tier.count, displayMode, {
+          maxExpanded: tier.maxExpanded,
+          prefix: tier.prefix || '#',
+          railMode: tier.railMode,
+          railsCount: policy.railsCount || 8,
+          compactRepresentative: tier.compactRepresentative
+        });
+        tier._slots = slots;
+        const gap = tier.showMlag && displayMode !== 'stacked' ? 22 : 12;
+        const rowNeed = calcRowMinWidth(slots, minCardW, ellipsisW, gap, 18);
+        if (rowNeed > needW) needW = rowNeed;
+      }
     }
     requiredPlaneWidths[k] = Math.ceil(needW);
   }
 
+  const catOrder = { cpu_server: 1, gpu_server: 2, param_storage: 3, storage_node: 4, ops_node: 5 };
+  const sortedServers = [...servers].sort((a, b) => (catOrder[a.category] || 9) - (catOrder[b.category] || 9));
+  const getServerWeight = (s) => (s.category === 'gpu_server' ? 2.1 : s.category === 'param_storage' ? 1.3 : 1.15);
+  const poolGap = 18;
+  const minServerW = 185;
+  const weightSum = sortedServers.reduce((acc, s) => acc + getServerWeight(s), 0) || 1;
+  const minWeight = sortedServers.length > 0 ? Math.min(...sortedServers.map(getServerWeight)) : 1;
+  const poolRequiredW = sortedServers.length > 0
+    ? Math.max(sortedServers.length * minServerW, Math.ceil((minServerW * weightSum) / minWeight)) +
+      Math.max(0, sortedServers.length - 1) * poolGap + 32
+    : 0;
+
   const midRequiredTotalW = activeMidPlanes.reduce((acc, k) => acc + requiredPlaneWidths[k], 0) +
     Math.max(0, activeMidPlanes.length - 1) * zoneGapX;
-  const canvasW = Math.max(1520, midRequiredTotalW + padX * 2);
+  const canvasW = Math.max(1520, midRequiredTotalW + padX * 2, poolRequiredW + padX * 2);
   const innerW = canvasW - padX * 2;
 
   // 若画布因最小宽度有富余空间，按比例加宽各可见平面（绝不缩窄小于 requiredPlaneWidths）
@@ -2473,6 +3023,7 @@ function buildTopologyLayout(config, summary) {
   const links = [];
   const mlagPairs = [];
   const busChannels = [];
+  const subPoolDividers = [];
 
   let cursorY = titleH + 22;
 
@@ -2611,8 +3162,63 @@ function buildTopologyLayout(config, summary) {
   const midY = cursorY;
 
   let mx = padX;
-  const planeLeafAnchors = { biz: [], param: [], data: [], mgmt: [] };
+  const planeLeafAnchors = { biz: [], param: [], param_sto: [], data: [], mgmt: [] };
   const planeTopAnchors = { biz: [], mgmt: [] };
+
+  function emitRowNodes(planeKey, tierSpec, row, tierNodes) {
+    row.forEach((item, idx) => {
+      if (item.kind === 'ellipsis') {
+        ellipses.push({
+          id: `ell_${planeKey}_${tierSpec.roleKey}_${idx}`,
+          plane: planeKey,
+          subPlane: tierSpec.subPlane || undefined,
+          x: item.x,
+          y: item.y,
+          w: item.w,
+          h: item.h,
+          text: item.indexLabel
+        });
+      } else {
+        const node = {
+          id: `node_${planeKey}_${tierSpec.roleKey}_${idx}`,
+          plane: planeKey,
+          subPlane: tierSpec.subPlane || undefined,
+          roleKey: tierSpec.roleKey,
+          icon: tierSpec.icon || 'switch',
+          title: `${tierSpec.title} ${item.indexLabel}`,
+          subtitle: tierSpec.model,
+          countText: item.kind === 'stacked' ? `×${tierSpec.count}` : '',
+          stacked: item.kind === 'stacked',
+          railLabel: item.railLabel,
+          utilPct: tierSpec.utilPct,
+          x: item.x,
+          y: item.y,
+          w: item.w,
+          h: item.h,
+          oobBadge: mgmtLinkStyle === 'badge' && planeKey !== 'mgmt',
+          tooltip: {
+            role: tierSpec.tooltipRole,
+            model: tierSpec.model,
+            count: tierSpec.count,
+            detail: tierSpec.detail
+          }
+        };
+        nodes.push(node);
+        tierNodes.push(node);
+      }
+    });
+
+    // 仅当相邻两节点之间没有省略胶囊阻隔时，绘制 M-LAG 成对心跳环
+    if (tierSpec.showMlag && row.length >= 2 && row[0].kind !== 'ellipsis' && row[1].kind !== 'ellipsis' && displayMode !== 'stacked') {
+      mlagPairs.push({
+        plane: planeKey,
+        x1: tierNodes[0].x + tierNodes[0].w,
+        x2: tierNodes[1].x,
+        y: tierNodes[0].y + tierNodes[0].h / 2,
+        label: 'M-LAG'
+      });
+    }
+  }
 
   function layoutPlaneTiers(planeKey, zone, tiersConfig) {
     const tierCount = tiersConfig.length;
@@ -2627,6 +3233,71 @@ function buildTopologyLayout(config, summary) {
       const y = tierCount === 1
         ? zone.y + headerOffset + (usableH - cardH) / 2
         : zone.y + headerOffset + tIdx * (cardH + vGap);
+
+      if (tier.dualSubPools) {
+        const leftSpec = tier.leftPool;
+        const rightSpec = tier.rightPool;
+        const leftSlots = leftSpec._slots || [];
+        const rightSlots = rightSpec._slots || [];
+        const gapCalc = leftSpec.showMlag && displayMode !== 'stacked' ? 22 : 12;
+        const gapSto = rightSpec.showMlag && displayMode !== 'stacked' ? 22 : 12;
+
+        const leftCardCount = leftSlots.filter((s) => s.kind !== 'ellipsis').length;
+        const rightCardCount = rightSlots.filter((s) => s.kind !== 'ellipsis').length;
+        const leftHasEll = leftSlots.some((s) => s.kind === 'ellipsis');
+        const rightHasEll = rightSlots.some((s) => s.kind === 'ellipsis');
+
+        const innerSafeW = zone.w - 32;
+        const totalGaps = Math.max(0, leftSlots.length - 1) * gapCalc +
+          Math.max(0, rightSlots.length - 1) * gapSto +
+          (leftSlots.length > 0 && rightSlots.length > 0 ? subPoolGap : 0);
+        const totalEllW = (leftHasEll ? ellipsisW : 0) + (rightHasEll ? ellipsisW : 0);
+        const availForCards = innerSafeW - totalEllW - totalGaps;
+        const maxPerCard = Math.floor(availForCards / Math.max(1, leftCardCount + rightCardCount));
+        const cardW = displayMode === 'stacked'
+          ? Math.min(200, maxPerCard)
+          : Math.min(132, Math.max(84, maxPerCard));
+
+        const leftActualW = leftSlots.length > 0 ? calcRowMinWidth(leftSlots, cardW, ellipsisW, gapCalc, 0) : 0;
+        const rightActualW = rightSlots.length > 0 ? calcRowMinWidth(rightSlots, cardW, ellipsisW, gapSto, 0) : 0;
+        const combinedW = leftActualW + (leftActualW > 0 && rightActualW > 0 ? subPoolGap : 0) + rightActualW;
+        const startX = zone.x + (zone.w - combinedW) / 2;
+
+        const leftNodes = [];
+        const rightNodes = [];
+        if (leftSlots.length > 0) {
+          const leftRow = distributeRow(leftSlots, startX, leftActualW, y, cardW, cardH, gapCalc, ellipsisW);
+          emitRowNodes(planeKey, leftSpec, leftRow, leftNodes);
+        }
+        if (rightSlots.length > 0) {
+          const rightStartX = startX + (leftActualW > 0 ? leftActualW + subPoolGap : 0);
+          const rightRow = distributeRow(rightSlots, rightStartX, rightActualW, y, cardW, cardH, gapSto, ellipsisW);
+          emitRowNodes(planeKey, rightSpec, rightRow, rightNodes);
+        }
+
+        if (leftNodes.length > 0 && rightNodes.length > 0) {
+          const divX = startX + leftActualW + subPoolGap / 2;
+          subPoolDividers.push({
+            plane: planeKey,
+            x: divX,
+            y1: Math.max(zone.y + 42, y - 16),
+            y2: y + cardH + 2,
+            leftCenterX: startX + leftActualW / 2,
+            rightCenterX: startX + leftActualW + subPoolGap + rightActualW / 2,
+            labelY: Math.max(zone.y + 48, y - 10),
+            leftLabel: '计算 Leaf 池',
+            rightLabel: '入参存储 Leaf 池'
+          });
+        }
+
+        placedByTier.push({
+          tier,
+          nodes: [...leftNodes, ...rightNodes],
+          leftNodes,
+          rightNodes
+        });
+        return;
+      }
 
       const slots = tier._slots || [];
       const countNodes = slots.filter((s) => s.kind !== 'ellipsis').length;
@@ -2643,67 +3314,25 @@ function buildTopologyLayout(config, summary) {
 
       const row = distributeRow(slots, zone.x, zone.w, y, cardW, cardH, gap, ellipsisW);
       const tierNodes = [];
-
-      row.forEach((item, idx) => {
-        if (item.kind === 'ellipsis') {
-          ellipses.push({
-            id: `ell_${planeKey}_${tier.roleKey}_${idx}`,
-            plane: planeKey,
-            x: item.x,
-            y: item.y,
-            w: item.w,
-            h: item.h,
-            text: item.indexLabel
-          });
-        } else {
-          const node = {
-            id: `node_${planeKey}_${tier.roleKey}_${idx}`,
-            plane: planeKey,
-            roleKey: tier.roleKey,
-            icon: tier.icon || 'switch',
-            title: `${tier.title} ${item.indexLabel}`,
-            subtitle: tier.model,
-            countText: item.kind === 'stacked' ? `×${tier.count}` : '',
-            stacked: item.kind === 'stacked',
-            railLabel: item.railLabel,
-            utilPct: tier.utilPct,
-            x: item.x,
-            y: item.y,
-            w: item.w,
-            h: item.h,
-            oobBadge: mgmtLinkStyle === 'badge' && planeKey !== 'mgmt',
-            tooltip: {
-              role: tier.tooltipRole,
-              model: tier.model,
-              count: tier.count,
-              detail: tier.detail
-            }
-          };
-          nodes.push(node);
-          tierNodes.push(node);
-        }
-      });
-
-      // 仅当相邻两节点之间没有省略胶囊阻隔时，绘制 M-LAG 成对心跳环
-      if (tier.showMlag && row.length >= 2 && row[0].kind !== 'ellipsis' && row[1].kind !== 'ellipsis' && displayMode !== 'stacked') {
-        mlagPairs.push({
-          plane: planeKey,
-          x1: tierNodes[0].x + tierNodes[0].w,
-          x2: tierNodes[1].x,
-          y: tierNodes[0].y + tierNodes[0].h / 2,
-          label: 'M-LAG'
-        });
-      }
+      emitRowNodes(planeKey, tier, row, tierNodes);
 
       placedByTier.push({ tier, nodes: tierNodes });
     });
 
     for (let t = 0; t < placedByTier.length - 1; t++) {
       const upper = placedByTier[t].nodes;
-      const lower = placedByTier[t + 1].nodes;
+      const lowerTier = placedByTier[t + 1];
+      const lower = lowerTier.nodes;
       if (upper.length === 0 || lower.length === 0) continue;
 
-      const linkLabel = placedByTier[t + 1].tier.uplinkLabel || '';
+      const isDualLower = Boolean(lowerTier.tier.dualSubPools);
+      const leftNodes = isDualLower ? (lowerTier.leftNodes || []) : lower;
+      const rightNodes = isDualLower ? (lowerTier.rightNodes || []) : [];
+      const leftUplinkLabel = isDualLower ? (lowerTier.tier.leftPool.uplinkLabel || '') : (lowerTier.tier.uplinkLabel || '');
+      const rightUplinkLabel = isDualLower ? (lowerTier.tier.rightPool.uplinkLabel || '') : '';
+      const busLabel = isDualLower
+        ? [leftNodes.length > 0 ? leftUplinkLabel : '', rightNodes.length > 0 ? rightUplinkLabel : ''].filter(Boolean).join(' / ')
+        : leftUplinkLabel;
 
       if (linkStyle === 'bus' && (upper.length > 1 || lower.length > 1)) {
         const midLineY = (upper[0].y + upper[0].h + lower[0].y) / 2;
@@ -2718,7 +3347,7 @@ function buildTopologyLayout(config, summary) {
           toId: lower[0].id,
           relatedIds: [...upper.map((n) => n.id), ...lower.map((n) => n.id)],
           path: `M ${minX} ${midLineY} L ${maxX} ${midLineY}`,
-          label: linkLabel,
+          label: busLabel,
           labelX: (minX + maxX) / 2,
           labelY: midLineY - 7,
           thick: true
@@ -2739,6 +3368,7 @@ function buildTopologyLayout(config, summary) {
           links.push({
             id: `link_bus_l_${planeKey}_${t}_${i}`,
             plane: planeKey,
+            subPlane: l.subPlane || undefined,
             fromId: upper[0].id,
             toId: l.id,
             relatedIds: [l.id, ...upper.map((n) => n.id)],
@@ -2746,22 +3376,33 @@ function buildTopologyLayout(config, summary) {
           });
         });
       } else {
-        let labeled = false;
+        const centerUpperIdx = Math.floor(upper.length / 2);
+        const leftCenterId = leftNodes.length > 0 ? leftNodes[Math.floor(leftNodes.length / 2)].id : null;
+        const rightCenterId = rightNodes.length > 0 ? rightNodes[Math.floor(rightNodes.length / 2)].id : null;
+        let leftLabeled = false;
+        let rightLabeled = false;
         upper.forEach((u, ui) => {
           lower.forEach((l, li) => {
             const x1 = u.x + u.w / 2;
             const y1 = u.y + u.h;
             const x2 = l.x + l.w / 2;
             const y2 = l.y;
-            const isCenter = !labeled && ui === Math.floor(upper.length / 2) && li === Math.floor(lower.length / 2);
-            if (isCenter) labeled = true;
+            let lbl = '';
+            if (ui === centerUpperIdx && !leftLabeled && l.id === leftCenterId) {
+              lbl = leftUplinkLabel;
+              leftLabeled = true;
+            } else if (isDualLower && ui === centerUpperIdx && !rightLabeled && l.id === rightCenterId) {
+              lbl = rightUplinkLabel;
+              rightLabeled = true;
+            }
             links.push({
               id: `link_clos_${planeKey}_${t}_${ui}_${li}`,
               plane: planeKey,
+              subPlane: l.subPlane || undefined,
               fromId: u.id,
               toId: l.id,
               path: `M ${x1} ${y1} L ${x2} ${y2}`,
-              label: isCenter ? linkLabel : '',
+              label: lbl,
               labelX: (x1 + x2) / 2,
               labelY: (y1 + y2) / 2 - 5,
               dashed: planeKey === 'mgmt'
@@ -2796,7 +3437,13 @@ function buildTopologyLayout(config, summary) {
       if (planeKey === 'biz' || planeKey === 'mgmt') {
         planeTopAnchors[planeKey] = placed[0].nodes;
       }
-      planeLeafAnchors[planeKey] = placed[placed.length - 1].nodes;
+      const bottom = placed[placed.length - 1];
+      if (planeKey === 'param' && bottom.tier.dualSubPools) {
+        planeLeafAnchors.param = bottom.leftNodes || [];
+        planeLeafAnchors.param_sto = bottom.rightNodes || [];
+      } else {
+        planeLeafAnchors[planeKey] = bottom.nodes;
+      }
     }
 
     mx += w + zoneGapX;
@@ -2848,16 +3495,27 @@ function buildTopologyLayout(config, summary) {
   cursorY = midY + midZoneH;
 
   // =========================================================================
-  // 跨平面正交汇流走廊 (Horizontal Bus Channels)
+  // 跨平面正交汇流走廊 (Horizontal Bus Channels: 4 轨 / 5 轨动态自适应)
   // =========================================================================
-  const corridorH = 74;
+  const hasParamStorageServers = servers.some(
+    (s) => (s.category === 'param_storage' || s.category === 'storage_node') && Number(s.nics?.param?.ports) > 0
+  );
+  const corridorH = hasParamStorageServers ? 88 : 74;
   const corridorTopY = cursorY + 10;
-  const laneOffsets = {
-    biz: corridorTopY + 10,
-    param: corridorTopY + 26,
-    data: corridorTopY + 42,
-    mgmt: corridorTopY + 58
-  };
+  const laneOffsets = hasParamStorageServers
+    ? {
+        biz: corridorTopY + 10,
+        param: corridorTopY + 24,
+        param_sto: corridorTopY + 38,
+        data: corridorTopY + 52,
+        mgmt: corridorTopY + 66
+      }
+    : {
+        biz: corridorTopY + 10,
+        param: corridorTopY + 26,
+        data: corridorTopY + 42,
+        mgmt: corridorTopY + 58
+      };
 
   cursorY += corridorH + 14;
 
@@ -2877,22 +3535,22 @@ function buildTopologyLayout(config, summary) {
   };
   zones.push(poolZone);
 
-  const catOrder = { cpu_server: 1, gpu_server: 2, storage_node: 3, ops_node: 4 };
-  const sortedServers = [...servers].sort((a, b) => (catOrder[a.category] || 9) - (catOrder[b.category] || 9));
-
-  const poolGap = 18;
   const poolInnerX = poolZone.x + 16;
   const poolInnerW = poolZone.w - 32;
-  const weightSum = sortedServers.reduce((acc, s) => acc + (s.category === 'gpu_server' ? 2.1 : 1.15), 0) || 1;
 
   let sx = poolInnerX;
   const serverNodes = [];
 
   sortedServers.forEach((s, idx) => {
     const availW = poolInnerW - Math.max(0, sortedServers.length - 1) * poolGap;
-    const w = idx === sortedServers.length - 1
-      ? Math.max(185, poolInnerX + poolInnerW - sx)
-      : Math.max(185, Math.floor(((s.category === 'gpu_server' ? 2.1 : 1.15) / weightSum) * availW));
+    const remainingMinW = (sortedServers.length - 1 - idx) * (minServerW + poolGap);
+    const maxAllowedW = Math.max(minServerW, poolInnerX + poolInnerW - sx - remainingMinW);
+    const rawW = idx === sortedServers.length - 1
+      ? (poolInnerX + poolInnerW - sx)
+      : Math.floor((getServerWeight(s) / weightSum) * availW);
+    const w = Math.min(maxAllowedW, Math.max(minServerW, rawW));
+    const isParamStoSrv = (s.category === 'param_storage' || s.category === 'storage_node') && Number(s.nics?.param?.ports) > 0;
+    const paramPrefix = isParamStoSrv ? '入参' : '参数';
     const node = {
       id: `node_srv_${s.id}`,
       plane: 'pool',
@@ -2913,7 +3571,7 @@ function buildTopologyLayout(config, summary) {
         role: s.name,
         model: s.model,
         count: s.count,
-        detail: `参数:${s.nics?.param?.ports || 0}×${s.nics?.param?.speedGbps || 0}G | 数据:${s.nics?.data?.ports || 0}×${s.nics?.data?.speedGbps || 0}G | 业务:${s.nics?.biz?.ports || 0}×${s.nics?.biz?.speedGbps || 0}G | BMC:${s.nics?.mgmt?.ports || 0}×1G`
+        detail: `${paramPrefix}:${s.nics?.param?.ports || 0}×${s.nics?.param?.speedGbps || 0}G | 数据:${s.nics?.data?.ports || 0}×${s.nics?.data?.speedGbps || 0}G | 业务:${s.nics?.biz?.ports || 0}×${s.nics?.biz?.speedGbps || 0}G | BMC:${s.nics?.mgmt?.ports || 0}×1G`
       }
     };
     nodes.push(node);
@@ -2926,10 +3584,17 @@ function buildTopologyLayout(config, summary) {
 
   function connectPlaneToServers(planeKey) {
     if (planeKey === 'mgmt' && mgmtLinkStyle === 'badge') return;
-    const leafList = planeLeafAnchors[planeKey] || [];
+
+    const isParamStoLane = planeKey === 'param_sto';
+    const leafList = isParamStoLane
+      ? (policy.paramStorageMode === 'shared' ? planeLeafAnchors.param : planeLeafAnchors.param_sto)
+      : (planeLeafAnchors[planeKey] || []);
     if (leafList.length === 0) return;
 
     const targetServers = serverNodes.filter((sn) => {
+      const isStoParamSrv = (sn.category === 'param_storage' || sn.category === 'storage_node') && Number(sn.nics?.param?.ports) > 0;
+      if (isParamStoLane) return isStoParamSrv;
+      if (planeKey === 'param') return !isStoParamSrv && Number(sn.nics?.param?.ports) > 0;
       if (planeKey === 'biz' && policy.storagePlaneMode === 'converged') {
         return Number(sn.nics?.biz?.ports) > 0 || Number(sn.nics?.data?.ports) > 0;
       }
@@ -2938,13 +3603,17 @@ function buildTopologyLayout(config, summary) {
     if (targetServers.length === 0) return;
 
     const laneY = laneOffsets[planeKey];
+    const nicKey = isParamStoLane ? 'param' : planeKey;
+    const basePlane = isParamStoLane ? 'param' : planeKey;
+    const subPlane = isParamStoLane ? 'param_sto' : undefined;
+
     const leafXs = leafList.map((n) => n.x + n.w / 2);
     const srvAnchors = targetServers.map((sn) => ({
       node: sn,
-      x: sn.x + sn.w * nicAnchorRatios[planeKey],
+      x: sn.x + sn.w * nicAnchorRatios[nicKey],
       y: sn.y,
-      ports: Number(sn.nics?.[planeKey]?.ports || 0),
-      speed: Number(sn.nics?.[planeKey]?.speedGbps || (planeKey === 'mgmt' ? 1 : 0))
+      ports: Number(sn.nics?.[nicKey]?.ports || 0),
+      speed: Number(sn.nics?.[nicKey]?.speedGbps || (nicKey === 'mgmt' ? 1 : 0))
     }));
 
     const allXs = [...leafXs, ...srvAnchors.map((a) => a.x)];
@@ -2954,7 +3623,8 @@ function buildTopologyLayout(config, summary) {
 
     busChannels.push({
       id: `bus_${planeKey}`,
-      plane: planeKey,
+      plane: basePlane,
+      subPlane,
       x1: minX,
       x2: maxX,
       y: laneY,
@@ -2966,7 +3636,8 @@ function buildTopologyLayout(config, summary) {
       const lx = leaf.x + leaf.w / 2;
       links.push({
         id: `link_leaf_bus_${planeKey}_${idx}`,
-        plane: planeKey,
+        plane: basePlane,
+        subPlane,
         fromId: leaf.id,
         toId: targetServers[0].id,
         relatedIds: [leaf.id, ...targetServers.map((n) => n.id)],
@@ -2978,10 +3649,13 @@ function buildTopologyLayout(config, summary) {
     srvAnchors.forEach((sa, idx) => {
       const portLabel = planeKey === 'mgmt'
         ? `${sa.ports}×1G BMC`
-        : `${sa.ports}×${sa.speed}GE`;
+        : isParamStoLane
+          ? `${sa.ports}×${sa.speed}GE 入参`
+          : `${sa.ports}×${sa.speed}GE`;
       links.push({
         id: `link_bus_srv_${planeKey}_${idx}`,
-        plane: planeKey,
+        plane: basePlane,
+        subPlane,
         fromId: leafList[0].id,
         toId: sa.node.id,
         relatedIds: [...leafList.map((n) => n.id), sa.node.id],
@@ -2995,7 +3669,10 @@ function buildTopologyLayout(config, summary) {
     });
   }
 
-  ['biz', 'param', 'data', 'mgmt'].forEach(connectPlaneToServers);
+  const lanesToConnect = hasParamStorageServers
+    ? ['biz', 'param', 'param_sto', 'data', 'mgmt']
+    : ['biz', 'param', 'data', 'mgmt'];
+  lanesToConnect.forEach(connectPlaneToServers);
 
   const canvasH = poolZone.y + poolZone.h + 22 + footerH;
 
@@ -3009,7 +3686,8 @@ function buildTopologyLayout(config, summary) {
     ellipses,
     links,
     mlagPairs,
-    busChannels
+    busChannels,
+    subPoolDividers
   };
 }
 
@@ -3060,6 +3738,14 @@ function renderDeviceIcon(iconType, x, y, size, strokeColor, fillSoft) {
         <rect x="13" y="6.5" width="5" height="4.5" rx="1" fill="${strokeColor}" opacity="0.85"/>
         <rect x="6" y="13" width="5" height="4.5" rx="1" fill="${strokeColor}" opacity="0.55"/>
         <rect x="13" y="13" width="5" height="4.5" rx="1" fill="${strokeColor}" opacity="0.55"/>
+      `;
+      break;
+    case 'param_storage':
+      inner = `
+        <ellipse cx="10.5" cy="6" rx="7" ry="2.6" fill="${fillSoft}" stroke="${strokeColor}" stroke-width="1.6"/>
+        <path d="M3.5 6v10.5c0 1.45 3.13 2.6 7 2.6s7-1.15 7-2.6V6" fill="${fillSoft}" stroke="${strokeColor}" stroke-width="1.6"/>
+        <path d="M3.5 11.2c0 1.45 3.13 2.6 7 2.6s7-1.15 7-2.6" fill="none" stroke="${strokeColor}" stroke-width="1.35"/>
+        <path d="M18.8 9.2l-3.6 5.2h2.7l-1.4 4.8 4.4-6.2h-2.8l.7-3.8z" fill="${strokeColor}" stroke="#ffffff" stroke-width="0.6" stroke-linejoin="round"/>
       `;
       break;
     case 'storage_node':
@@ -3119,12 +3805,13 @@ function getThemePalette(theme) {
       warn: '#fbbf24',
       err: '#f87171',
       planes: {
-        core:  { main: '#fb923c', bg: 'rgba(251,146,60,0.08)', border: 'rgba(251,146,60,0.45)', soft: 'rgba(251,146,60,0.18)' },
-        param: { main: '#38bdf8', bg: 'rgba(56,189,248,0.10)', border: 'rgba(56,189,248,0.52)', soft: 'rgba(56,189,248,0.20)' },
-        data:  { main: '#2dd4bf', bg: 'rgba(45,212,191,0.08)', border: 'rgba(45,212,191,0.45)', soft: 'rgba(45,212,191,0.18)' },
-        biz:   { main: '#a78bfa', bg: 'rgba(167,139,250,0.08)', border: 'rgba(167,139,250,0.45)', soft: 'rgba(167,139,250,0.18)' },
-        mgmt:  { main: '#94a3b8', bg: 'rgba(148,163,184,0.06)', border: 'rgba(148,163,184,0.35)', soft: 'rgba(148,163,184,0.15)' },
-        pool:  { main: '#cbd5e1', bg: 'rgba(30,41,59,0.55)', border: '#334155', soft: 'rgba(148,163,184,0.16)' }
+        core:      { main: '#fb923c', bg: 'rgba(251,146,60,0.08)', border: 'rgba(251,146,60,0.45)', soft: 'rgba(251,146,60,0.18)' },
+        param:     { main: '#38bdf8', bg: 'rgba(56,189,248,0.10)', border: 'rgba(56,189,248,0.52)', soft: 'rgba(56,189,248,0.20)' },
+        param_sto: { main: '#818cf8', bg: 'rgba(129,140,248,0.10)', border: 'rgba(129,140,248,0.52)', soft: 'rgba(129,140,248,0.20)' },
+        data:      { main: '#2dd4bf', bg: 'rgba(45,212,191,0.08)', border: 'rgba(45,212,191,0.45)', soft: 'rgba(45,212,191,0.18)' },
+        biz:       { main: '#a78bfa', bg: 'rgba(167,139,250,0.08)', border: 'rgba(167,139,250,0.45)', soft: 'rgba(167,139,250,0.18)' },
+        mgmt:      { main: '#94a3b8', bg: 'rgba(148,163,184,0.06)', border: 'rgba(148,163,184,0.35)', soft: 'rgba(148,163,184,0.15)' },
+        pool:      { main: '#cbd5e1', bg: 'rgba(30,41,59,0.55)', border: '#334155', soft: 'rgba(148,163,184,0.16)' }
       }
     };
   }
@@ -3147,12 +3834,13 @@ function getThemePalette(theme) {
     warn: '#d97706',
     err: '#dc2626',
     planes: {
-      core:  { main: '#c2410c', bg: '#fff7ed', border: '#fdba74', soft: '#ffedd5' },
-      param: { main: '#1d4ed8', bg: '#eff6ff', border: '#93c5fd', soft: '#dbeafe' },
-      data:  { main: '#0d9488', bg: '#f0fdfa', border: '#5eead4', soft: '#ccfbf1' },
-      biz:   { main: '#6d28d9', bg: '#f5f3ff', border: '#c4b5fd', soft: '#ede9fe' },
-      mgmt:  { main: '#64748b', bg: '#f8fafc', border: '#cbd5e1', soft: '#e2e8f0' },
-      pool:  { main: '#334155', bg: '#f8fafc', border: '#cbd5e1', soft: '#e2e8f0' }
+      core:      { main: '#c2410c', bg: '#fff7ed', border: '#fdba74', soft: '#ffedd5' },
+      param:     { main: '#1d4ed8', bg: '#eff6ff', border: '#93c5fd', soft: '#dbeafe' },
+      param_sto: { main: '#0284c7', bg: '#f0f9ff', border: '#7dd3fc', soft: '#e0f2fe' },
+      data:      { main: '#0d9488', bg: '#f0fdfa', border: '#5eead4', soft: '#ccfbf1' },
+      biz:       { main: '#6d28d9', bg: '#f5f3ff', border: '#c4b5fd', soft: '#ede9fe' },
+      mgmt:      { main: '#64748b', bg: '#f8fafc', border: '#cbd5e1', soft: '#e2e8f0' },
+      pool:      { main: '#334155', bg: '#f8fafc', border: '#cbd5e1', soft: '#e2e8f0' }
     }
   };
 }
@@ -3296,7 +3984,7 @@ function renderTopologySVG(layout, config, summary) {
 
   // 2. 正交总线通道 (Bus Channels)
   const busSvg = layout.busChannels.map((b) => {
-    const p = pal.planes[b.plane] || pal.planes.mgmt;
+    const p = pal.planes[b.subPlane || b.plane] || pal.planes.mgmt;
     const strokeW = b.plane === 'param' ? 2.8 : b.plane === 'mgmt' ? 1.5 : 2.2;
     const dash = b.dashed ? 'stroke-dasharray="5,4"' : '';
     const rel = (b.relatedIds || []).join(',');
@@ -3307,9 +3995,22 @@ function renderTopologySVG(layout, config, summary) {
     `;
   }).join('');
 
+  // 2.5 参数面双子池分界导引装饰（柔和垂直虚线 + 轻量池标签）
+  const dividersSvg = (layout.subPoolDividers || []).map((d) => {
+    const pCalc = pal.planes.param;
+    const pSto = pal.planes.param_sto;
+    return `
+      <g class="topo-subpool-divider">
+        <line x1="${d.x}" y1="${d.y1}" x2="${d.x}" y2="${d.y2}" stroke="${pSto.border}" stroke-width="1.2" stroke-dasharray="4,3" opacity="0.85"/>
+        <text x="${d.leftCenterX}" y="${d.labelY}" text-anchor="middle" fill="${pCalc.main}" font-size="9.5" font-weight="600" opacity="0.85" font-family="${FONT_STACK}">${esc(d.leftLabel)}</text>
+        <text x="${d.rightCenterX}" y="${d.labelY}" text-anchor="middle" fill="${pSto.main}" font-size="9.5" font-weight="600" opacity="0.95" font-family="${FONT_STACK}">${esc(d.rightLabel)}</text>
+      </g>
+    `;
+  }).join('');
+
   // 3. 连线层 (Links)
   const linksSvg = layout.links.map((l) => {
-    const p = pal.planes[l.plane] || pal.planes.mgmt;
+    const p = pal.planes[l.subPlane || l.plane] || pal.planes.mgmt;
     const strokeW = l.thick ? 3 : l.plane === 'param' ? 2.1 : l.plane === 'mgmt' ? 1.25 : 1.75;
     const dash = l.dashed ? 'stroke-dasharray="4,3"' : '';
     const rel = (l.relatedIds || [l.fromId, l.toId]).join(',');
@@ -3345,7 +4046,7 @@ function renderTopologySVG(layout, config, summary) {
 
   // 5. 省略胶囊 (Representative Ellipsis)
   const ellipsesSvg = layout.ellipses.map((e) => {
-    const p = pal.planes[e.plane] || pal.planes.mgmt;
+    const p = pal.planes[e.subPlane || e.plane] || pal.planes.mgmt;
     const cy = e.y + e.h / 2;
     const eText = fitTextPx(e.text, e.w - 8, 10);
     return `
@@ -3358,7 +4059,7 @@ function renderTopologySVG(layout, config, summary) {
 
   // 6. 设备节点卡片（交换机 / 安全设备 / 立体叠卡 / 南向服务器节点）
   const nodesSvg = layout.nodes.map((n, nodeIdx) => {
-    const p = pal.planes[n.plane] || pal.planes.pool;
+    const p = pal.planes[n.subPlane || n.plane] || pal.planes.pool;
     const clipId = `clip_node_${nodeIdx}`;
     clipDefs.push(`<clipPath id="${clipId}"><rect x="${n.x + 2}" y="${n.y + 2}" width="${Math.max(10, n.w - 6)}" height="${Math.max(10, n.h - 4)}" rx="6"/></clipPath>`);
 
@@ -3372,18 +4073,35 @@ function renderTopologySVG(layout, config, summary) {
 
     // 服务器节点专属渲染（支持双行款型展示 + 严格像素宽度截断 + clipPath 裁剪）
     if (n.isServer) {
+      const isParamStoSrv = n.category === 'param_storage' ||
+        (n.category === 'storage_node' && Number(n.nics?.param?.ports || 0) > 0);
+      const isHighlighted = n.category === 'gpu_server' || n.category === 'param_storage';
+      const accentPlane = n.category === 'gpu_server'
+        ? pal.planes.param
+        : n.category === 'param_storage'
+          ? pal.planes.param_sto
+          : null;
+
       const anchors = [
-        { key: 'biz',   ratio: 0.20, label: '业', ports: Number(n.nics?.biz?.ports || 0), speed: n.nics?.biz?.speedGbps || 25 },
-        { key: 'param', ratio: 0.42, label: '参', ports: Number(n.nics?.param?.ports || 0), speed: n.nics?.param?.speedGbps || 400 },
-        { key: 'data',  ratio: 0.65, label: '数', ports: Number(n.nics?.data?.ports || 0), speed: n.nics?.data?.speedGbps || 200 },
-        { key: 'mgmt',  ratio: 0.85, label: '管', ports: Number(n.nics?.mgmt?.ports || 0), speed: 1 }
+        { key: 'biz',   ratio: 0.20, label: '业', width: 20, ports: Number(n.nics?.biz?.ports || 0), speed: n.nics?.biz?.speedGbps || 25 },
+        {
+          key: isParamStoSrv ? 'param_sto' : 'param',
+          ratio: 0.42,
+          label: isParamStoSrv ? '入参' : '参',
+          width: isParamStoSrv ? 26 : 20,
+          ports: Number(n.nics?.param?.ports || 0),
+          speed: n.nics?.param?.speedGbps || 400
+        },
+        { key: 'data',  ratio: 0.65, label: '数', width: 20, ports: Number(n.nics?.data?.ports || 0), speed: n.nics?.data?.speedGbps || 200 },
+        { key: 'mgmt',  ratio: 0.85, label: '管', width: 20, ports: Number(n.nics?.mgmt?.ports || 0), speed: 1 }
       ];
 
       const anchorDots = anchors.filter((a) => a.ports > 0).map((a) => {
         const ax = n.x + n.w * a.ratio;
         const ap = pal.planes[a.key];
+        const aw = a.width || 20;
         return `
-          <rect x="${ax - 10}" y="${n.y - 6}" width="20" height="12" rx="3" fill="${ap.main}"/>
+          <rect x="${ax - aw / 2}" y="${n.y - 6}" width="${aw}" height="12" rx="3" fill="${ap.main}"/>
           <text x="${ax}" y="${n.y + 3}" text-anchor="middle" fill="#ffffff" font-size="8.5" font-weight="700" font-family="${FONT_STACK}">${a.label}</text>
         `;
       }).join('');
@@ -3412,14 +4130,14 @@ function renderTopologySVG(layout, config, summary) {
         <g class="topo-node" data-node-id="${esc(n.id)}" data-plane="${n.plane}">
           ${stackBack}
           <rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="8"
-                fill="${pal.cardBg}" stroke="${n.category === 'gpu_server' ? pal.planes.param.main : pal.cardStroke}" stroke-width="${n.category === 'gpu_server' ? 1.8 : 1.3}" filter="url(#cardShadow)"/>
+                fill="${pal.cardBg}" stroke="${accentPlane ? accentPlane.main : pal.cardStroke}" stroke-width="${isHighlighted ? 1.8 : 1.3}" filter="url(#cardShadow)"/>
           <g clip-path="url(#${clipId})">
-            ${renderDeviceIcon(n.icon, n.x + 10, n.y + 16, 28, n.category === 'gpu_server' ? pal.planes.param.main : p.main, n.category === 'gpu_server' ? pal.planes.param.soft : p.soft)}
+            ${renderDeviceIcon(n.icon, n.x + 10, n.y + 16, 28, accentPlane ? accentPlane.main : p.main, accentPlane ? accentPlane.soft : p.soft)}
             <text x="${n.x + 44}" y="${n.y + 28}" fill="${pal.text}" font-size="12" font-weight="700" font-family="${FONT_STACK}">${esc(srvTitle)}</text>
             <text x="${n.x + 44}" y="${n.y + 44}" fill="${pal.textMuted}" font-size="9.5" font-family="${FONT_STACK}">${esc(srvSubLines[0])}</text>
             ${srvSubLines[1] ? `<text x="${n.x + 44}" y="${n.y + 57}" fill="${pal.textMuted}" font-size="9.5" font-family="${FONT_STACK}">${esc(srvSubLines[1])}</text>` : ''}
-            <rect x="${n.x + n.w - badgeW - 8}" y="${n.y + 13}" width="${badgeW}" height="19" rx="9.5" fill="${n.category === 'gpu_server' ? pal.planes.param.main : pal.text}"/>
-            <text x="${n.x + n.w - badgeW / 2 - 8}" y="${n.y + 26}" text-anchor="middle" fill="${meta.theme === 'dark' && n.category !== 'gpu_server' ? '#0b1120' : '#ffffff'}" font-size="10" font-weight="700" font-family="${FONT_STACK}">${esc(n.countText)}</text>
+            <rect x="${n.x + n.w - badgeW - 8}" y="${n.y + 13}" width="${badgeW}" height="19" rx="9.5" fill="${accentPlane ? accentPlane.main : pal.text}"/>
+            <text x="${n.x + n.w - badgeW / 2 - 8}" y="${n.y + 26}" text-anchor="middle" fill="${meta.theme === 'dark' && !accentPlane ? '#0b1120' : '#ffffff'}" font-size="10" font-weight="700" font-family="${FONT_STACK}">${esc(n.countText)}</text>
             ${nicPills}
           </g>
           ${anchorDots}
@@ -3507,28 +4225,32 @@ function renderTopologySVG(layout, config, summary) {
 
   // 9. 底部图例与工程摘要栏 (Footer Legend & BOM Summary)
   const fy = layout.footerBar.y;
+  const hasParamStoLinks = layout.busChannels.some((b) => b.subPlane === 'param_sto') ||
+    layout.links.some((l) => l.subPlane === 'param_sto');
   const legendItems = [
-    { plane: 'core',  label: '核心与外网出口链路 (100G/400G)', dashed: false },
-    { plane: 'param', label: '参数面无损计算网 (200G/400G/800G RoCEv2)', dashed: false },
-    { plane: 'data',  label: '数据面高速存储网 (100G/200G/400G)', dashed: false },
-    { plane: 'biz',   label: '业务面前端接入网 (25G/100G M-LAG)', dashed: false },
-    { plane: 'mgmt',  label: '管理面带外 OOB 运维网 (1GE BMC/Mgmt)', dashed: true }
+    { plane: 'core',  label: '核心与外网链路 (100G/400G)', dashed: false },
+    { plane: 'param', label: '参数面计算网 (200G/400G/800G)', dashed: false },
+    ...(hasParamStoLinks ? [{ plane: 'param_sto', label: '入参存储直通链路 (200G/400G RDMA)', dashed: false }] : []),
+    { plane: 'data',  label: '数据面存储网 (100G/200G/400G)', dashed: false },
+    { plane: 'biz',   label: '业务面接入网 (25G/100G M-LAG)', dashed: false },
+    { plane: 'mgmt',  label: '管理面带外 OOB (1GE BMC)', dashed: true }
   ];
 
   let lx = 28;
   const legendSvg = legendItems.map((item) => {
     const p = pal.planes[item.plane];
-    const itemW = Math.ceil(measureTextPx(item.label, 11) + 48);
+    const itemW = Math.ceil(measureTextPx(item.label, 10.5) + 42);
     const html = `
-      <line x1="${lx}" y1="${fy + 25}" x2="${lx + 24}" y2="${fy + 25}" stroke="${p.main}" stroke-width="${item.dashed ? 1.6 : 2.8}" ${item.dashed ? 'stroke-dasharray="4,3"' : ''}/>
-      <text x="${lx + 30}" y="${fy + 29}" fill="${pal.text}" font-size="11" font-weight="600" font-family="${FONT_STACK}">${esc(item.label)}</text>
+      <line x1="${lx}" y1="${fy + 25}" x2="${lx + 22}" y2="${fy + 25}" stroke="${p.main}" stroke-width="${item.dashed ? 1.6 : 2.8}" ${item.dashed ? 'stroke-dasharray="4,3"' : ''}/>
+      <text x="${lx + 28}" y="${fy + 29}" fill="${pal.text}" font-size="10.5" font-weight="600" font-family="${FONT_STACK}">${esc(item.label)}</text>
     `;
     lx += itemW;
     return html;
   }).join('');
 
+  const paramStoPart = summary.totals.paramStorageNodes > 0 ? ` / 入参存储 ${summary.totals.paramStorageNodes}` : '';
   const summaryLine = fitTextPx(
-    `设备汇总：服务器 ${summary.totals.servers} 台（GPU ${summary.totals.gpuServers} / CPU ${summary.totals.cpuServers} / 存储 ${summary.totals.storageNodes} / 运维 ${summary.totals.opsNodes}） · 交换机 ${summary.totals.switches} 台（核心 ${summary.planeStatus.core.switches} / 参数 ${summary.planeStatus.param.switches} / 数据 ${summary.planeStatus.data.switches} / 业务 ${summary.planeStatus.biz.switches} / 管理 ${summary.planeStatus.mgmt.switches}） · 预估总链路 ${summary.totals.totalLinks} 条`,
+    `设备汇总：服务器 ${summary.totals.servers} 台（GPU ${summary.totals.gpuServers} / CPU ${summary.totals.cpuServers}${paramStoPart} / 数据存储 ${summary.totals.storageNodes} / 运维 ${summary.totals.opsNodes}） · 交换机 ${summary.totals.switches} 台（核心 ${summary.planeStatus.core.switches} / 参数 ${summary.planeStatus.param.switches} / 数据 ${summary.planeStatus.data.switches} / 业务 ${summary.planeStatus.biz.switches} / 管理 ${summary.planeStatus.mgmt.switches}） · 预估总链路 ${summary.totals.totalLinks} 条`,
     width - 56,
     11.5
   );
@@ -3545,6 +4267,7 @@ function renderTopologySVG(layout, config, summary) {
       ${defs}
       ${titleBar}
       ${zonesSvg}
+      ${dividersSvg}
       ${busSvg}
       ${linksSvg}
       ${mlagSvg}
@@ -3858,12 +4581,13 @@ function xmlEsc(str) {
 }
 
 const PLANE_STYLES = {
-  core:  { stroke: '#C2410C', fill: '#FFF7ED', edge: '#C2410C' },
-  param: { stroke: '#1D4ED8', fill: '#EFF6FF', edge: '#1D4ED8' },
-  data:  { stroke: '#0D9488', fill: '#F0FDFA', edge: '#0D9488' },
-  biz:   { stroke: '#6D28D9', fill: '#F5F3FF', edge: '#6D28D9' },
-  mgmt:  { stroke: '#64748B', fill: '#F8FAFC', edge: '#64748B' },
-  pool:  { stroke: '#334155', fill: '#F8FAFC', edge: '#334155' }
+  core:      { stroke: '#C2410C', fill: '#FFF7ED', edge: '#C2410C' },
+  param:     { stroke: '#1D4ED8', fill: '#EFF6FF', edge: '#1D4ED8' },
+  param_sto: { stroke: '#0284C7', fill: '#F0F9FF', edge: '#0284C7' },
+  data:      { stroke: '#0D9488', fill: '#F0FDFA', edge: '#0D9488' },
+  biz:       { stroke: '#6D28D9', fill: '#F5F3FF', edge: '#6D28D9' },
+  mgmt:      { stroke: '#64748B', fill: '#F8FAFC', edge: '#64748B' },
+  pool:      { stroke: '#334155', fill: '#F8FAFC', edge: '#334155' }
 };
 function exportDrawioFile(layout, config) {
   let cellId = 10;
@@ -3882,7 +4606,8 @@ function exportDrawioFile(layout, config) {
 
   // 2. 导出所有设备节点卡片
   for (const n of layout.nodes) {
-    const st = PLANE_STYLES[n.plane] || PLANE_STYLES.pool;
+    const styleKey = n.subPlane || (n.category === 'param_storage' ? 'param_sto' : n.category === 'gpu_server' ? 'param' : n.plane);
+    const st = PLANE_STYLES[styleKey] || PLANE_STYLES.pool;
     const id = `n_${cellId++}`;
     nodeCellMap.set(n.id, id);
     const label = `<b>${xmlEsc(n.title)}</b>${n.countText ? ` (${xmlEsc(n.countText)})` : ''}<br/><font style="font-size:10px;color:#475569">${xmlEsc(n.subtitle)}</font>`;
@@ -3892,18 +4617,19 @@ function exportDrawioFile(layout, config) {
       </mxCell>`);
   }
 
-  // 3. 导出设备间逻辑连线（去重 from->to）
+  // 3. 导出设备间逻辑连线（按 subPlane || plane 去重 from->to）
   const edgeSet = new Set();
   for (const l of layout.links) {
     if (!l.fromId || !l.toId) continue;
     const src = nodeCellMap.get(l.fromId);
     const tgt = nodeCellMap.get(l.toId);
     if (!src || !tgt || src === tgt) continue;
-    const key = `${src}->${tgt}_${l.plane}`;
+    const styleKey = l.subPlane || l.plane;
+    const key = `${src}->${tgt}_${styleKey}`;
     if (edgeSet.has(key)) continue;
     edgeSet.add(key);
 
-    const st = PLANE_STYLES[l.plane] || PLANE_STYLES.mgmt;
+    const st = PLANE_STYLES[styleKey] || PLANE_STYLES.mgmt;
     const id = `e_${cellId++}`;
     const dashed = l.dashed ? 'dashed=1;' : '';
     cells.push(`
@@ -4000,7 +4726,37 @@ function exportBomCSV(config, summary) {
 
 
 
-let state = cloneConfig(PRESET_SCENARIOS.medium_512gpu.config);
+function normalizeConfig(cfg) {
+  cfg.projectMeta = cfg.projectMeta || {};
+  cfg.visiblePlanes = Object.assign({ core: true, param: true, data: true, biz: true, mgmt: true }, cfg.visiblePlanes || {});
+  cfg.architecturePolicy = Object.assign({
+    paramPlaneTopology: 'rail_optimized_2tier',
+    railsCount: 8,
+    podSize: 64,
+    paramStorageMode: 'dedicated',
+    storagePlaneMode: 'dedicated',
+    autoHideEmptyDataPlane: true,
+    coreRedundancy: 'mlag',
+    enableWanZone: true
+  }, cfg.architecturePolicy || {});
+
+  cfg.networkDevices = cfg.networkDevices || {};
+  cfg.networkDevices.paramPlane = cfg.networkDevices.paramPlane || {};
+  const leafSpeed = Number(cfg.networkDevices.paramPlane.leaf?.speedGbps) || 400;
+  cfg.networkDevices.paramPlane.storageLeaf = Object.assign({
+    enabled: false,
+    model: `32×${leafSpeed}GE 无损存储接入交换机`,
+    count: 0,
+    downlinkPorts: 16,
+    uplinkPorts: 16,
+    speedGbps: leafSpeed,
+    mlag: true
+  }, cfg.networkDevices.paramPlane.storageLeaf || {});
+
+  return cfg;
+}
+
+let state = normalizeConfig(cloneConfig(PRESET_SCENARIOS.medium_512gpu.config));
 let latestSummary = null;
 let latestLayout = null;
 let latestSvgMarkup = '';
@@ -4124,10 +4880,13 @@ function renderBottomDrawer() {
  */
 function renderServerList() {
   const container = $('serverListContainer');
-  container.innerHTML = state.servers.map((srv, idx) => `
-    <div class="server-item" data-srv-idx="${idx}">
+  container.innerHTML = state.servers.map((srv, idx) => {
+    const isParamSto = srv.category === 'param_storage';
+    const badgeColor = isParamSto ? 'var(--plane-param-sto)' : 'var(--ui-accent)';
+    return `
+    <div class="server-item" data-srv-idx="${idx}" ${isParamSto ? 'style="border-color:var(--plane-param-sto-border);"' : ''}>
       <div class="server-item-head">
-        <span style="font-weight:700;font-size:12px;color:var(--ui-accent);">${CATEGORY_META[srv.category]?.short || '节点组'}</span>
+        <span style="font-weight:700;font-size:12px;color:${badgeColor};">${CATEGORY_META[srv.category]?.short || '节点组'}</span>
         <div style="display:flex;align-items:center;gap:6px;">
           <label style="font-size:11px;color:var(--ui-text-subtle);">数量</label>
           <input type="number" min="0" max="4096" value="${srv.count}" data-srv-field="count" style="width:72px;font-weight:700;" />
@@ -4143,8 +4902,9 @@ function renderServerList() {
           <label>节点分类</label>
           <select data-srv-field="category">
             <option value="gpu_server" ${srv.category === 'gpu_server' ? 'selected' : ''}>AI GPU 算力节点</option>
+            <option value="param_storage" ${srv.category === 'param_storage' ? 'selected' : ''}>高性能入参存储节点</option>
             <option value="cpu_server" ${srv.category === 'cpu_server' ? 'selected' : ''}>通用 CPU 节点</option>
-            <option value="storage_node" ${srv.category === 'storage_node' ? 'selected' : ''}>高性能存储节点</option>
+            <option value="storage_node" ${srv.category === 'storage_node' ? 'selected' : ''}>数据面存储节点</option>
             <option value="ops_node" ${srv.category === 'ops_node' ? 'selected' : ''}>运维管控节点</option>
           </select>
         </div>
@@ -4154,8 +4914,8 @@ function renderServerList() {
         </div>
       </div>
       <div class="nic-strip">
-        <div class="nic-cell param">
-          <div class="nic-title">参数面网卡（口数 × 速率）</div>
+        <div class="nic-cell ${isParamSto ? 'param-sto' : 'param'}">
+          <div class="nic-title">${isParamSto ? '入参 RDMA 网卡（口数 × 速率）' : '参数面网卡（口数 × 速率）'}</div>
           <div class="nic-pair">
             <input type="number" min="0" max="32" value="${srv.nics?.param?.ports ?? 0}" data-nic="param.ports" title="端口数" />
             <span>口 ×</span>
@@ -4190,14 +4950,19 @@ function renderServerList() {
         </div>
       </div>
     </div>
-  `).join('');
+  `;
+  }).join('');
 
   container.querySelectorAll('.server-item').forEach((card) => {
     const idx = Number(card.getAttribute('data-srv-idx'));
     card.querySelectorAll('[data-srv-field]').forEach((input) => {
-      input.addEventListener('input', () => {
+      const evt = input.tagName === 'SELECT' ? 'change' : 'input';
+      input.addEventListener(evt, () => {
         const f = input.getAttribute('data-srv-field');
         state.servers[idx][f] = input.type === 'number' ? Number(input.value) : input.value;
+        if (f === 'category') {
+          renderServerList();
+        }
         renderGraphAndMetrics(false);
       });
     });
@@ -4269,10 +5034,17 @@ function renderSwitchConfig() {
     <!-- 2. 参数面交换机 -->
     <div class="card">
       <div class="card-header" data-collapse>
-        <div class="card-title"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:var(--plane-param);"></span>二、参数面（RDMA 计算网）</div>
+        <div class="card-title"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:var(--plane-param);"></span>二、参数面（RDMA 计算与入参存储网）</div>
         <span class="status-badge status-ok" id="statusBadge_param"></span>
       </div>
       <div class="card-body">
+        <div class="field">
+          <label>存储入参接入模式</label>
+          <select id="paramStorageModeSelect">
+            <option value="dedicated" ${policy.paramStorageMode !== 'shared' ? 'selected' : ''}>独立参数面存储 Leaf 分池 (Param-Sto-Leaf，推荐)</option>
+            <option value="shared" ${policy.paramStorageMode === 'shared' ? 'selected' : ''}>与计算 Leaf 混插合用</option>
+          </select>
+        </div>
         <div class="field">
           <label>快速套用参数面交换机款型</label>
           <select data-apply-preset="param">${presetOptions(SWITCH_PRESETS.param)}</select>
@@ -4294,14 +5066,36 @@ function renderSwitchConfig() {
           <div class="field"><label>速率(G)</label><input type="number" min="100" value="${net.paramPlane.spine.speedGbps}" data-net-num="paramPlane.spine.speedGbps" /></div>
         </div>
         <div class="field">
-          <label>Leaf 交换机款型</label>
+          <label>计算 Leaf 交换机款型</label>
           <input type="text" value="${escAttr(net.paramPlane.leaf.model)}" data-net="paramPlane.leaf.model" />
         </div>
         <div class="form-grid-3">
-          <div class="field"><label>Leaf 台数</label><input type="number" min="0" value="${net.paramPlane.leaf.count}" data-net-num="paramPlane.leaf.count" /></div>
+          <div class="field"><label>计算 Leaf 台数</label><input type="number" min="0" value="${net.paramPlane.leaf.count}" data-net-num="paramPlane.leaf.count" /></div>
           <div class="field"><label>下行口数</label><input type="number" min="1" value="${net.paramPlane.leaf.downlinkPorts}" data-net-num="paramPlane.leaf.downlinkPorts" /></div>
           <div class="field"><label>上行口数</label><input type="number" min="0" value="${net.paramPlane.leaf.uplinkPorts}" data-net-num="paramPlane.leaf.uplinkPorts" /></div>
         </div>
+        ${policy.paramStorageMode !== 'shared' ? `
+          <div class="subpool-box">
+            <div class="subpool-title">
+              <span>参数面存储 Leaf (Param-Sto-Leaf)</span>
+              <span style="font-size:10.5px;font-weight:500;">独立入参子池</span>
+            </div>
+            <div class="field">
+              <label>独立套用入参存储 Leaf 款型</label>
+              <select data-apply-preset="paramStoLeaf">${presetOptions(SWITCH_PRESETS.param)}</select>
+              <input type="text" value="${escAttr(net.paramPlane.storageLeaf.model)}" data-net="paramPlane.storageLeaf.model" />
+            </div>
+            <div class="form-grid-3">
+              <div class="field"><label>存储 Leaf 台数</label><input type="number" min="0" value="${net.paramPlane.storageLeaf.count}" data-net-num="paramPlane.storageLeaf.count" /></div>
+              <div class="field"><label>下行口数</label><input type="number" min="1" value="${net.paramPlane.storageLeaf.downlinkPorts}" data-net-num="paramPlane.storageLeaf.downlinkPorts" /></div>
+              <div class="field"><label>上行口数</label><input type="number" min="0" value="${net.paramPlane.storageLeaf.uplinkPorts}" data-net-num="paramPlane.storageLeaf.uplinkPorts" /></div>
+            </div>
+            <div class="form-grid">
+              <div class="field"><label>端口速率(G)</label><input type="number" min="100" value="${net.paramPlane.storageLeaf.speedGbps}" data-net-num="paramPlane.storageLeaf.speedGbps" /></div>
+              <label class="checkbox-row" style="align-self:end;padding-bottom:6px;"><input type="checkbox" ${net.paramPlane.storageLeaf.mlag !== false ? 'checked' : ''} data-net-bool="paramPlane.storageLeaf.mlag" /> M-LAG 双归标识</label>
+            </div>
+          </div>
+        ` : '<div style="font-size:11.5px;color:var(--ui-text-subtle);">当前已设为与计算 Leaf 混插合用模式，入参存储端口合并计入计算 Leaf 下行口核算。</div>'}
       </div>
     </div>
 
@@ -4318,9 +5112,10 @@ function renderSwitchConfig() {
             <option value="dedicated" ${policy.storagePlaneMode === 'dedicated' ? 'selected' : ''}>独立二层存储网 (Spine-Leaf)</option>
             <option value="single_tier" ${policy.storagePlaneMode === 'single_tier' ? 'selected' : ''}>独立单层存储交换机 (M-LAG/直连)</option>
             <option value="converged" ${policy.storagePlaneMode === 'converged' ? 'selected' : ''}>与业务面融合部署</option>
+            <option value="none" ${policy.storagePlaneMode === 'none' ? 'selected' : ''}>不建独立数据面（全量存储入参）</option>
           </select>
         </div>
-        ${policy.storagePlaneMode !== 'converged' ? `
+        ${policy.storagePlaneMode !== 'converged' && policy.storagePlaneMode !== 'none' ? `
           <div class="field">
             <label>快速套用存储交换机款型</label>
             <select data-apply-preset="data">${presetOptions(SWITCH_PRESETS.data)}</select>
@@ -4341,7 +5136,9 @@ function renderSwitchConfig() {
             <div class="field"><label>下行口数</label><input type="number" min="1" value="${net.dataPlane.leaf.downlinkPorts}" data-net-num="dataPlane.leaf.downlinkPorts" /></div>
             <div class="field"><label>速率(G)</label><input type="number" min="25" value="${net.dataPlane.leaf.speedGbps}" data-net-num="dataPlane.leaf.speedGbps" /></div>
           </div>
-        ` : '<div style="font-size:11.5px;color:var(--ui-text-subtle);">当前已切换为业务与存储融合模式，存储口自动计入业务面 ToR 核算。</div>'}
+        ` : policy.storagePlaneMode === 'none'
+          ? '<div style="font-size:11.5px;color:var(--plane-param-sto);">当前已设为全量存储入参模式，不建设独立数据面，画布自动收起数据面泳道。</div>'
+          : '<div style="font-size:11.5px;color:var(--ui-text-subtle);">当前已切换为业务与存储融合模式，存储口自动计入业务面 ToR 核算。</div>'}
       </div>
     </div>
 
@@ -4426,6 +5223,15 @@ function renderSwitchConfig() {
     });
   });
 
+  const paramStoSel = $('paramStorageModeSelect');
+  if (paramStoSel) {
+    paramStoSel.addEventListener('change', () => {
+      state.architecturePolicy.paramStorageMode = paramStoSel.value;
+      renderSwitchConfig();
+      renderGraphAndMetrics(false);
+    });
+  }
+
   const stoSel = $('storagePlaneModeSelect');
   if (stoSel) {
     stoSel.addEventListener('change', () => {
@@ -4440,11 +5246,14 @@ function renderSwitchConfig() {
     sel.addEventListener('change', () => {
       if (sel.value === '') return;
       const type = sel.getAttribute('data-apply-preset');
-      const preset = SWITCH_PRESETS[type][Number(sel.value)];
+      const presetList = type === 'paramStoLeaf' ? SWITCH_PRESETS.param : SWITCH_PRESETS[type];
+      const preset = presetList?.[Number(sel.value)];
       if (!preset) return;
       if (type === 'param') {
         Object.assign(state.networkDevices.paramPlane.spine, { model: preset.model, ports: preset.ports, speedGbps: preset.speedGbps });
         Object.assign(state.networkDevices.paramPlane.leaf, { model: preset.model, downlinkPorts: preset.downlinkPorts, uplinkPorts: preset.uplinkPorts, speedGbps: preset.speedGbps });
+      } else if (type === 'paramStoLeaf') {
+        Object.assign(state.networkDevices.paramPlane.storageLeaf, { model: preset.model, downlinkPorts: preset.downlinkPorts, uplinkPorts: preset.uplinkPorts, speedGbps: preset.speedGbps });
       } else if (type === 'data') {
         Object.assign(state.networkDevices.dataPlane.spine, { model: preset.model, ports: preset.ports, speedGbps: preset.speedGbps });
         Object.assign(state.networkDevices.dataPlane.leaf, { model: preset.model, downlinkPorts: preset.downlinkPorts, uplinkPorts: preset.uplinkPorts, speedGbps: preset.speedGbps });
@@ -4528,6 +5337,7 @@ function renderPolicyConfig() {
           </select>
         </div>
         <label class="checkbox-row"><input type="checkbox" ${meta.showLinkLabels !== false ? 'checked' : ''} id="polShowLabels" /> 显示链路速率与端口标签</label>
+        <label class="checkbox-row"><input type="checkbox" ${policy.autoHideEmptyDataPlane !== false ? 'checked' : ''} id="polAutoHideData" /> 当数据面端口需求为 0 时自动收起数据面泳道</label>
       </div>
     </div>
   `;
@@ -4549,6 +5359,7 @@ function renderPolicyConfig() {
   $('polLinkStyle').addEventListener('change', (e) => { state.projectMeta.linkStyle = e.target.value; renderGraphAndMetrics(false); });
   $('polMgmtStyle').addEventListener('change', (e) => { state.projectMeta.mgmtLinkStyle = e.target.value; renderGraphAndMetrics(false); });
   $('polShowLabels').addEventListener('change', (e) => { state.projectMeta.showLinkLabels = e.target.checked; renderGraphAndMetrics(false); });
+  $('polAutoHideData').addEventListener('change', (e) => { state.architecturePolicy.autoHideEmptyDataPlane = e.target.checked; renderGraphAndMetrics(false); });
 }
 
 function syncToolbarControls() {
@@ -4587,6 +5398,15 @@ function init() {
       count: tpl.category === 'gpu_server' ? 16 : 4,
       nics: JSON.parse(JSON.stringify(tpl.nics))
     });
+    if (
+      tpl.category === 'param_storage' &&
+      state.architecturePolicy.paramStorageMode !== 'shared' &&
+      Number(state.networkDevices.paramPlane.storageLeaf?.count || 0) === 0
+    ) {
+      state.networkDevices.paramPlane.storageLeaf.enabled = true;
+      state.networkDevices.paramPlane.storageLeaf.count = 2;
+      renderSwitchConfig();
+    }
     renderServerList();
     renderGraphAndMetrics(false);
     showToast(`已添加：${tpl.name}`);
@@ -4606,7 +5426,7 @@ function init() {
   $('presetSelect').addEventListener('change', (e) => {
     const preset = PRESET_SCENARIOS[e.target.value];
     if (!preset) return;
-    state = cloneConfig(preset.config);
+    state = normalizeConfig(cloneConfig(preset.config));
     fullRefresh(true);
     showToast(`已加载预设方案：${preset.label}`);
   });
@@ -4715,7 +5535,7 @@ function init() {
         if (!parsed.servers || !parsed.networkDevices) {
           throw new Error('缺少 servers 或 networkDevices 字段');
         }
-        state = parsed;
+        state = normalizeConfig(parsed);
         fullRefresh(true);
         showToast(`已成功导入方案：${parsed.projectMeta?.title || file.name}`);
       } catch (err) {

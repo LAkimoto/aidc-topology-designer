@@ -50,6 +50,10 @@
   --plane-param-bg: #eff6ff;
   --plane-param-border: #93c5fd;
 
+  --plane-param-sto: #0284c7;
+  --plane-param-sto-bg: #f0f9ff;
+  --plane-param-sto-border: #7dd3fc;
+
   --plane-data: #0d9488;
   --plane-data-bg: #f0fdfa;
   --plane-data-border: #5eead4;
@@ -115,6 +119,10 @@
   --plane-param: #38bdf8;
   --plane-param-bg: rgba(56, 189, 248, 0.09);
   --plane-param-border: rgba(56, 189, 248, 0.45);
+
+  --plane-param-sto: #818cf8;
+  --plane-param-sto-bg: rgba(129, 140, 248, 0.10);
+  --plane-param-sto-border: rgba(129, 140, 248, 0.45);
 
   --plane-data: #2dd4bf;
   --plane-data-bg: rgba(45, 212, 191, 0.08);
