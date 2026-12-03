@@ -108,6 +108,34 @@ for (const [key, preset] of presetEntries) {
       throw new Error(`clipPath 数量不匹配 (${key}/${mode}): ${clipCount} vs ${layout.nodes.length}`);
     }
 
+    // 轻量视觉不变式：泳道标题浮层必须位于所有连线之后（z 序防穿字）
+    const lastLinkIdx = svg.lastIndexOf('class="topo-link"');
+    const firstZoneTitleIdx = svg.indexOf('<g class="topo-zone-title">');
+    if (lastLinkIdx !== -1 && (firstZoneTitleIdx === -1 || firstZoneTitleIdx < lastLinkIdx)) {
+      throw new Error(`泳道标题浮层 z 序异常 (${key}/${mode}): topo-zone-title 未位于 topo-link 之后`);
+    }
+
+    // 轻量视觉不变式：图例胶囊间距 ≥ 8px 且右边界不超出画布宽度
+    const chips = [...svg.matchAll(/<rect class="topo-legend-chip" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/g)]
+      .map((m) => ({ x: Number(m[1]), w: Number(m[2]) }));
+    if (chips.length < 5) {
+      throw new Error(`图例胶囊数量异常 (${key}/${mode}): ${chips.length}`);
+    }
+    for (let ci = 1; ci < chips.length; ci++) {
+      const gap = chips[ci].x - (chips[ci - 1].x + chips[ci - 1].w);
+      if (gap < 8) {
+        throw new Error(`图例胶囊间距过窄 (${key}/${mode}): ${gap}px < 8px`);
+      }
+    }
+    const lastChip = chips[chips.length - 1];
+    if (lastChip.x + lastChip.w > layout.width - 12) {
+      throw new Error(`图例胶囊右边界越界 (${key}/${mode}): ${lastChip.x + lastChip.w} > ${layout.width - 12}`);
+    }
+    const stripCount = (svg.match(/class="topo-title-strip"/g) || []).length;
+    if (stripCount !== chips.length) {
+      throw new Error(`标题栏色条段数与图例项数不一致 (${key}/${mode}): ${stripCount} vs ${chips.length}`);
+    }
+
     const spineNodes = layout.nodes.filter((n) => n.plane === 'param' && n.roleKey === 'spine');
     if (mode === 'representative' && spineNodes.length === 3) {
       throw new Error(`参数面 Spine 出现不对称 3 台排布 (${key})`);
