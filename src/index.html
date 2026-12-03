@@ -17,10 +17,12 @@
           <span>AIDC 组网拓扑设计器</span>
         </div>
         <div class="divider-v"></div>
-        <select id="presetSelect" title="一键加载典型智算集群规模预设" style="width: 225px;">
+        <select id="presetSelect" title="一键加载典型智算集群规模预设" style="width: 265px;">
           <option value="small_64gpu">小型智算微集群（8台 / 64卡）</option>
+          <option value="all_in_param_256gpu">全量存储入参精简集群（32台256卡 · 无数据面）</option>
           <option value="medium_512gpu" selected>中型标准智算集群（64台 / 512卡）</option>
           <option value="large_1024gpu">大型千卡智算集群（128台 / 1024卡）</option>
+          <option value="param_sto_1024gpu">千卡双存储池集群（128台1024卡 · 入参+入数）</option>
           <option value="mega_4096gpu">超大规模多Pod集群（512台 / 4096卡）</option>
         </select>
         <button class="btn btn-accent-outline" id="btnAutoBalance" title="根据当前服务器规模与单台交换机端口数，自动推算推荐交换机数量">⚡ 智能配平交换机</button>

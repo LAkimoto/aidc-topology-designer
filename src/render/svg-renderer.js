@@ -28,12 +28,13 @@ export function getThemePalette(theme) {
       warn: '#fbbf24',
       err: '#f87171',
       planes: {
-        core:  { main: '#fb923c', bg: 'rgba(251,146,60,0.08)', border: 'rgba(251,146,60,0.45)', soft: 'rgba(251,146,60,0.18)' },
-        param: { main: '#38bdf8', bg: 'rgba(56,189,248,0.10)', border: 'rgba(56,189,248,0.52)', soft: 'rgba(56,189,248,0.20)' },
-        data:  { main: '#2dd4bf', bg: 'rgba(45,212,191,0.08)', border: 'rgba(45,212,191,0.45)', soft: 'rgba(45,212,191,0.18)' },
-        biz:   { main: '#a78bfa', bg: 'rgba(167,139,250,0.08)', border: 'rgba(167,139,250,0.45)', soft: 'rgba(167,139,250,0.18)' },
-        mgmt:  { main: '#94a3b8', bg: 'rgba(148,163,184,0.06)', border: 'rgba(148,163,184,0.35)', soft: 'rgba(148,163,184,0.15)' },
-        pool:  { main: '#cbd5e1', bg: 'rgba(30,41,59,0.55)', border: '#334155', soft: 'rgba(148,163,184,0.16)' }
+        core:      { main: '#fb923c', bg: 'rgba(251,146,60,0.08)', border: 'rgba(251,146,60,0.45)', soft: 'rgba(251,146,60,0.18)' },
+        param:     { main: '#38bdf8', bg: 'rgba(56,189,248,0.10)', border: 'rgba(56,189,248,0.52)', soft: 'rgba(56,189,248,0.20)' },
+        param_sto: { main: '#818cf8', bg: 'rgba(129,140,248,0.10)', border: 'rgba(129,140,248,0.52)', soft: 'rgba(129,140,248,0.20)' },
+        data:      { main: '#2dd4bf', bg: 'rgba(45,212,191,0.08)', border: 'rgba(45,212,191,0.45)', soft: 'rgba(45,212,191,0.18)' },
+        biz:       { main: '#a78bfa', bg: 'rgba(167,139,250,0.08)', border: 'rgba(167,139,250,0.45)', soft: 'rgba(167,139,250,0.18)' },
+        mgmt:      { main: '#94a3b8', bg: 'rgba(148,163,184,0.06)', border: 'rgba(148,163,184,0.35)', soft: 'rgba(148,163,184,0.15)' },
+        pool:      { main: '#cbd5e1', bg: 'rgba(30,41,59,0.55)', border: '#334155', soft: 'rgba(148,163,184,0.16)' }
       }
     };
   }
@@ -56,12 +57,13 @@ export function getThemePalette(theme) {
     warn: '#d97706',
     err: '#dc2626',
     planes: {
-      core:  { main: '#c2410c', bg: '#fff7ed', border: '#fdba74', soft: '#ffedd5' },
-      param: { main: '#1d4ed8', bg: '#eff6ff', border: '#93c5fd', soft: '#dbeafe' },
-      data:  { main: '#0d9488', bg: '#f0fdfa', border: '#5eead4', soft: '#ccfbf1' },
-      biz:   { main: '#6d28d9', bg: '#f5f3ff', border: '#c4b5fd', soft: '#ede9fe' },
-      mgmt:  { main: '#64748b', bg: '#f8fafc', border: '#cbd5e1', soft: '#e2e8f0' },
-      pool:  { main: '#334155', bg: '#f8fafc', border: '#cbd5e1', soft: '#e2e8f0' }
+      core:      { main: '#c2410c', bg: '#fff7ed', border: '#fdba74', soft: '#ffedd5' },
+      param:     { main: '#1d4ed8', bg: '#eff6ff', border: '#93c5fd', soft: '#dbeafe' },
+      param_sto: { main: '#0284c7', bg: '#f0f9ff', border: '#7dd3fc', soft: '#e0f2fe' },
+      data:      { main: '#0d9488', bg: '#f0fdfa', border: '#5eead4', soft: '#ccfbf1' },
+      biz:       { main: '#6d28d9', bg: '#f5f3ff', border: '#c4b5fd', soft: '#ede9fe' },
+      mgmt:      { main: '#64748b', bg: '#f8fafc', border: '#cbd5e1', soft: '#e2e8f0' },
+      pool:      { main: '#334155', bg: '#f8fafc', border: '#cbd5e1', soft: '#e2e8f0' }
     }
   };
 }
@@ -206,7 +208,7 @@ export function renderTopologySVG(layout, config, summary) {
 
   // 2. 正交总线通道 (Bus Channels)
   const busSvg = layout.busChannels.map((b) => {
-    const p = pal.planes[b.plane] || pal.planes.mgmt;
+    const p = pal.planes[b.subPlane || b.plane] || pal.planes.mgmt;
     const strokeW = b.plane === 'param' ? 2.8 : b.plane === 'mgmt' ? 1.5 : 2.2;
     const dash = b.dashed ? 'stroke-dasharray="5,4"' : '';
     const rel = (b.relatedIds || []).join(',');
@@ -217,9 +219,22 @@ export function renderTopologySVG(layout, config, summary) {
     `;
   }).join('');
 
+  // 2.5 参数面双子池分界导引装饰（柔和垂直虚线 + 轻量池标签）
+  const dividersSvg = (layout.subPoolDividers || []).map((d) => {
+    const pCalc = pal.planes.param;
+    const pSto = pal.planes.param_sto;
+    return `
+      <g class="topo-subpool-divider">
+        <line x1="${d.x}" y1="${d.y1}" x2="${d.x}" y2="${d.y2}" stroke="${pSto.border}" stroke-width="1.2" stroke-dasharray="4,3" opacity="0.85"/>
+        <text x="${d.leftCenterX}" y="${d.labelY}" text-anchor="middle" fill="${pCalc.main}" font-size="9.5" font-weight="600" opacity="0.85" font-family="${FONT_STACK}">${esc(d.leftLabel)}</text>
+        <text x="${d.rightCenterX}" y="${d.labelY}" text-anchor="middle" fill="${pSto.main}" font-size="9.5" font-weight="600" opacity="0.95" font-family="${FONT_STACK}">${esc(d.rightLabel)}</text>
+      </g>
+    `;
+  }).join('');
+
   // 3. 连线层 (Links)
   const linksSvg = layout.links.map((l) => {
-    const p = pal.planes[l.plane] || pal.planes.mgmt;
+    const p = pal.planes[l.subPlane || l.plane] || pal.planes.mgmt;
     const strokeW = l.thick ? 3 : l.plane === 'param' ? 2.1 : l.plane === 'mgmt' ? 1.25 : 1.75;
     const dash = l.dashed ? 'stroke-dasharray="4,3"' : '';
     const rel = (l.relatedIds || [l.fromId, l.toId]).join(',');
@@ -255,7 +270,7 @@ export function renderTopologySVG(layout, config, summary) {
 
   // 5. 省略胶囊 (Representative Ellipsis)
   const ellipsesSvg = layout.ellipses.map((e) => {
-    const p = pal.planes[e.plane] || pal.planes.mgmt;
+    const p = pal.planes[e.subPlane || e.plane] || pal.planes.mgmt;
     const cy = e.y + e.h / 2;
     const eText = fitTextPx(e.text, e.w - 8, 10);
     return `
@@ -268,7 +283,7 @@ export function renderTopologySVG(layout, config, summary) {
 
   // 6. 设备节点卡片（交换机 / 安全设备 / 立体叠卡 / 南向服务器节点）
   const nodesSvg = layout.nodes.map((n, nodeIdx) => {
-    const p = pal.planes[n.plane] || pal.planes.pool;
+    const p = pal.planes[n.subPlane || n.plane] || pal.planes.pool;
     const clipId = `clip_node_${nodeIdx}`;
     clipDefs.push(`<clipPath id="${clipId}"><rect x="${n.x + 2}" y="${n.y + 2}" width="${Math.max(10, n.w - 6)}" height="${Math.max(10, n.h - 4)}" rx="6"/></clipPath>`);
 
@@ -282,18 +297,35 @@ export function renderTopologySVG(layout, config, summary) {
 
     // 服务器节点专属渲染（支持双行款型展示 + 严格像素宽度截断 + clipPath 裁剪）
     if (n.isServer) {
+      const isParamStoSrv = n.category === 'param_storage' ||
+        (n.category === 'storage_node' && Number(n.nics?.param?.ports || 0) > 0);
+      const isHighlighted = n.category === 'gpu_server' || n.category === 'param_storage';
+      const accentPlane = n.category === 'gpu_server'
+        ? pal.planes.param
+        : n.category === 'param_storage'
+          ? pal.planes.param_sto
+          : null;
+
       const anchors = [
-        { key: 'biz',   ratio: 0.20, label: '业', ports: Number(n.nics?.biz?.ports || 0), speed: n.nics?.biz?.speedGbps || 25 },
-        { key: 'param', ratio: 0.42, label: '参', ports: Number(n.nics?.param?.ports || 0), speed: n.nics?.param?.speedGbps || 400 },
-        { key: 'data',  ratio: 0.65, label: '数', ports: Number(n.nics?.data?.ports || 0), speed: n.nics?.data?.speedGbps || 200 },
-        { key: 'mgmt',  ratio: 0.85, label: '管', ports: Number(n.nics?.mgmt?.ports || 0), speed: 1 }
+        { key: 'biz',   ratio: 0.20, label: '业', width: 20, ports: Number(n.nics?.biz?.ports || 0), speed: n.nics?.biz?.speedGbps || 25 },
+        {
+          key: isParamStoSrv ? 'param_sto' : 'param',
+          ratio: 0.42,
+          label: isParamStoSrv ? '入参' : '参',
+          width: isParamStoSrv ? 26 : 20,
+          ports: Number(n.nics?.param?.ports || 0),
+          speed: n.nics?.param?.speedGbps || 400
+        },
+        { key: 'data',  ratio: 0.65, label: '数', width: 20, ports: Number(n.nics?.data?.ports || 0), speed: n.nics?.data?.speedGbps || 200 },
+        { key: 'mgmt',  ratio: 0.85, label: '管', width: 20, ports: Number(n.nics?.mgmt?.ports || 0), speed: 1 }
       ];
 
       const anchorDots = anchors.filter((a) => a.ports > 0).map((a) => {
         const ax = n.x + n.w * a.ratio;
         const ap = pal.planes[a.key];
+        const aw = a.width || 20;
         return `
-          <rect x="${ax - 10}" y="${n.y - 6}" width="20" height="12" rx="3" fill="${ap.main}"/>
+          <rect x="${ax - aw / 2}" y="${n.y - 6}" width="${aw}" height="12" rx="3" fill="${ap.main}"/>
           <text x="${ax}" y="${n.y + 3}" text-anchor="middle" fill="#ffffff" font-size="8.5" font-weight="700" font-family="${FONT_STACK}">${a.label}</text>
         `;
       }).join('');
@@ -322,14 +354,14 @@ export function renderTopologySVG(layout, config, summary) {
         <g class="topo-node" data-node-id="${esc(n.id)}" data-plane="${n.plane}">
           ${stackBack}
           <rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="8"
-                fill="${pal.cardBg}" stroke="${n.category === 'gpu_server' ? pal.planes.param.main : pal.cardStroke}" stroke-width="${n.category === 'gpu_server' ? 1.8 : 1.3}" filter="url(#cardShadow)"/>
+                fill="${pal.cardBg}" stroke="${accentPlane ? accentPlane.main : pal.cardStroke}" stroke-width="${isHighlighted ? 1.8 : 1.3}" filter="url(#cardShadow)"/>
           <g clip-path="url(#${clipId})">
-            ${renderDeviceIcon(n.icon, n.x + 10, n.y + 16, 28, n.category === 'gpu_server' ? pal.planes.param.main : p.main, n.category === 'gpu_server' ? pal.planes.param.soft : p.soft)}
+            ${renderDeviceIcon(n.icon, n.x + 10, n.y + 16, 28, accentPlane ? accentPlane.main : p.main, accentPlane ? accentPlane.soft : p.soft)}
             <text x="${n.x + 44}" y="${n.y + 28}" fill="${pal.text}" font-size="12" font-weight="700" font-family="${FONT_STACK}">${esc(srvTitle)}</text>
             <text x="${n.x + 44}" y="${n.y + 44}" fill="${pal.textMuted}" font-size="9.5" font-family="${FONT_STACK}">${esc(srvSubLines[0])}</text>
             ${srvSubLines[1] ? `<text x="${n.x + 44}" y="${n.y + 57}" fill="${pal.textMuted}" font-size="9.5" font-family="${FONT_STACK}">${esc(srvSubLines[1])}</text>` : ''}
-            <rect x="${n.x + n.w - badgeW - 8}" y="${n.y + 13}" width="${badgeW}" height="19" rx="9.5" fill="${n.category === 'gpu_server' ? pal.planes.param.main : pal.text}"/>
-            <text x="${n.x + n.w - badgeW / 2 - 8}" y="${n.y + 26}" text-anchor="middle" fill="${meta.theme === 'dark' && n.category !== 'gpu_server' ? '#0b1120' : '#ffffff'}" font-size="10" font-weight="700" font-family="${FONT_STACK}">${esc(n.countText)}</text>
+            <rect x="${n.x + n.w - badgeW - 8}" y="${n.y + 13}" width="${badgeW}" height="19" rx="9.5" fill="${accentPlane ? accentPlane.main : pal.text}"/>
+            <text x="${n.x + n.w - badgeW / 2 - 8}" y="${n.y + 26}" text-anchor="middle" fill="${meta.theme === 'dark' && !accentPlane ? '#0b1120' : '#ffffff'}" font-size="10" font-weight="700" font-family="${FONT_STACK}">${esc(n.countText)}</text>
             ${nicPills}
           </g>
           ${anchorDots}
@@ -417,28 +449,32 @@ export function renderTopologySVG(layout, config, summary) {
 
   // 9. 底部图例与工程摘要栏 (Footer Legend & BOM Summary)
   const fy = layout.footerBar.y;
+  const hasParamStoLinks = layout.busChannels.some((b) => b.subPlane === 'param_sto') ||
+    layout.links.some((l) => l.subPlane === 'param_sto');
   const legendItems = [
-    { plane: 'core',  label: '核心与外网出口链路 (100G/400G)', dashed: false },
-    { plane: 'param', label: '参数面无损计算网 (200G/400G/800G RoCEv2)', dashed: false },
-    { plane: 'data',  label: '数据面高速存储网 (100G/200G/400G)', dashed: false },
-    { plane: 'biz',   label: '业务面前端接入网 (25G/100G M-LAG)', dashed: false },
-    { plane: 'mgmt',  label: '管理面带外 OOB 运维网 (1GE BMC/Mgmt)', dashed: true }
+    { plane: 'core',  label: '核心与外网链路 (100G/400G)', dashed: false },
+    { plane: 'param', label: '参数面计算网 (200G/400G/800G)', dashed: false },
+    ...(hasParamStoLinks ? [{ plane: 'param_sto', label: '入参存储直通链路 (200G/400G RDMA)', dashed: false }] : []),
+    { plane: 'data',  label: '数据面存储网 (100G/200G/400G)', dashed: false },
+    { plane: 'biz',   label: '业务面接入网 (25G/100G M-LAG)', dashed: false },
+    { plane: 'mgmt',  label: '管理面带外 OOB (1GE BMC)', dashed: true }
   ];
 
   let lx = 28;
   const legendSvg = legendItems.map((item) => {
     const p = pal.planes[item.plane];
-    const itemW = Math.ceil(measureTextPx(item.label, 11) + 48);
+    const itemW = Math.ceil(measureTextPx(item.label, 10.5) + 42);
     const html = `
-      <line x1="${lx}" y1="${fy + 25}" x2="${lx + 24}" y2="${fy + 25}" stroke="${p.main}" stroke-width="${item.dashed ? 1.6 : 2.8}" ${item.dashed ? 'stroke-dasharray="4,3"' : ''}/>
-      <text x="${lx + 30}" y="${fy + 29}" fill="${pal.text}" font-size="11" font-weight="600" font-family="${FONT_STACK}">${esc(item.label)}</text>
+      <line x1="${lx}" y1="${fy + 25}" x2="${lx + 22}" y2="${fy + 25}" stroke="${p.main}" stroke-width="${item.dashed ? 1.6 : 2.8}" ${item.dashed ? 'stroke-dasharray="4,3"' : ''}/>
+      <text x="${lx + 28}" y="${fy + 29}" fill="${pal.text}" font-size="10.5" font-weight="600" font-family="${FONT_STACK}">${esc(item.label)}</text>
     `;
     lx += itemW;
     return html;
   }).join('');
 
+  const paramStoPart = summary.totals.paramStorageNodes > 0 ? ` / 入参存储 ${summary.totals.paramStorageNodes}` : '';
   const summaryLine = fitTextPx(
-    `设备汇总：服务器 ${summary.totals.servers} 台（GPU ${summary.totals.gpuServers} / CPU ${summary.totals.cpuServers} / 存储 ${summary.totals.storageNodes} / 运维 ${summary.totals.opsNodes}） · 交换机 ${summary.totals.switches} 台（核心 ${summary.planeStatus.core.switches} / 参数 ${summary.planeStatus.param.switches} / 数据 ${summary.planeStatus.data.switches} / 业务 ${summary.planeStatus.biz.switches} / 管理 ${summary.planeStatus.mgmt.switches}） · 预估总链路 ${summary.totals.totalLinks} 条`,
+    `设备汇总：服务器 ${summary.totals.servers} 台（GPU ${summary.totals.gpuServers} / CPU ${summary.totals.cpuServers}${paramStoPart} / 数据存储 ${summary.totals.storageNodes} / 运维 ${summary.totals.opsNodes}） · 交换机 ${summary.totals.switches} 台（核心 ${summary.planeStatus.core.switches} / 参数 ${summary.planeStatus.param.switches} / 数据 ${summary.planeStatus.data.switches} / 业务 ${summary.planeStatus.biz.switches} / 管理 ${summary.planeStatus.mgmt.switches}） · 预估总链路 ${summary.totals.totalLinks} 条`,
     width - 56,
     11.5
   );
@@ -455,6 +491,7 @@ export function renderTopologySVG(layout, config, summary) {
       ${defs}
       ${titleBar}
       ${zonesSvg}
+      ${dividersSvg}
       ${busSvg}
       ${linksSvg}
       ${mlagSvg}

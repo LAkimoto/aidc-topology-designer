@@ -46,6 +46,14 @@ export function renderDeviceIcon(iconType, x, y, size, strokeColor, fillSoft) {
         <rect x="13" y="13" width="5" height="4.5" rx="1" fill="${strokeColor}" opacity="0.55"/>
       `;
       break;
+    case 'param_storage':
+      inner = `
+        <ellipse cx="10.5" cy="6" rx="7" ry="2.6" fill="${fillSoft}" stroke="${strokeColor}" stroke-width="1.6"/>
+        <path d="M3.5 6v10.5c0 1.45 3.13 2.6 7 2.6s7-1.15 7-2.6V6" fill="${fillSoft}" stroke="${strokeColor}" stroke-width="1.6"/>
+        <path d="M3.5 11.2c0 1.45 3.13 2.6 7 2.6s7-1.15 7-2.6" fill="none" stroke="${strokeColor}" stroke-width="1.35"/>
+        <path d="M18.8 9.2l-3.6 5.2h2.7l-1.4 4.8 4.4-6.2h-2.8l.7-3.8z" fill="${strokeColor}" stroke="#ffffff" stroke-width="0.6" stroke-linejoin="round"/>
+      `;
+      break;
     case 'storage_node':
       inner = `
         <ellipse cx="12" cy="6.5" rx="8" ry="3" fill="${fillSoft}" stroke="${strokeColor}" stroke-width="1.7"/>

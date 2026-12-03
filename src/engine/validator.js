@@ -28,18 +28,21 @@ export function validateAndSummarize(config) {
   let totalGpuServers = 0;
   let totalGpuCards = 0;
   let totalCpuServers = 0;
+  let totalParamStorageNodes = 0;
   let totalStorageNodes = 0;
   let totalOpsNodes = 0;
 
-  let reqParamPorts = 0;
-  let reqParamBw = 0;
+  let reqParamCalcPorts = 0;
+  let reqParamCalcBw = 0;
+  let reqParamStoPorts = 0;
+  let reqParamStoBw = 0;
   let reqDataPorts = 0;
   let reqDataBw = 0;
   let reqBizPorts = 0;
   let reqBizBw = 0;
   let reqSrvMgmtPorts = 0;
 
-  const cableStats = {}; // key: `${speed}GE_${plane}` -> { speed, plane, links, modules, media }
+  const cableStats = {}; // key: `${plane}_${speedGbps}` -> { speedGbps, plane, links, transceivers, media }
 
   function addLinks(plane, speedGbps, count, mediaHint) {
     if (!count || count <= 0 || !speedGbps) return;
@@ -76,6 +79,8 @@ export function validateAndSummarize(config) {
       totalGpuCards += c * (pPorts >= 8 ? 8 : pPorts >= 4 ? 4 : pPorts > 0 ? pPorts * 2 : 8);
     } else if (s.category === 'cpu_server') {
       totalCpuServers += c;
+    } else if (s.category === 'param_storage') {
+      totalParamStorageNodes += c;
     } else if (s.category === 'storage_node') {
       totalStorageNodes += c;
     } else {
@@ -90,8 +95,16 @@ export function validateAndSummarize(config) {
     const bS = num(s.nics?.biz?.speedGbps);
     const mP = num(s.nics?.mgmt?.ports);
 
-    reqParamPorts += c * pP;
-    reqParamBw += c * pP * pS;
+    const isParamStorageNode = (s.category === 'param_storage' || s.category === 'storage_node') && pP > 0;
+    if (isParamStorageNode) {
+      reqParamStoPorts += c * pP;
+      reqParamStoBw += c * pP * pS;
+      addLinks('高性能存储入参接入', pS, c * pP);
+    } else if (pP > 0) {
+      reqParamCalcPorts += c * pP;
+      reqParamCalcBw += c * pP * pS;
+      addLinks('参数面计算接入', pS, c * pP);
+    }
 
     if (policy.storagePlaneMode === 'converged') {
       reqBizPorts += c * (bP + dP);
@@ -102,14 +115,18 @@ export function validateAndSummarize(config) {
       reqDataBw += c * dP * dS;
       reqBizPorts += c * bP;
       reqBizBw += c * bP * bS;
-      addLinks('数据面接入', dS, c * dP);
+      if (policy.storagePlaneMode !== 'none') {
+        addLinks('数据面接入', dS, c * dP);
+      }
       addLinks('业务面接入', bS, c * bP);
     }
 
-    reqParamPorts > 0 && addLinks('参数面接入', pS, c * pP);
     reqSrvMgmtPorts += c * mP;
     addLinks('带外管理(BMC)', 1, c * mP);
   }
+
+  const reqParamPorts = reqParamCalcPorts + reqParamStoPorts;
+  const reqParamBw = reqParamCalcBw + reqParamStoBw;
 
   // 2. 统计网络设备总数（同时用于管理面 Mgmt 端口自动核算）
   const wan = net.wanAndCore || {};
@@ -117,6 +134,8 @@ export function validateAndSummarize(config) {
   const data = net.dataPlane || {};
   const biz = net.bizPlane || {};
   const mgmt = net.mgmtPlane || {};
+
+  const paramStorageMode = policy.paramStorageMode === 'shared' ? 'shared' : 'dedicated';
 
   const routerCount = wan.routers?.enabled ? num(wan.routers.count) : 0;
   const fwCount = wan.firewalls?.enabled ? num(wan.firewalls.count) : 0;
@@ -126,9 +145,10 @@ export function validateAndSummarize(config) {
   const paramCoreCount = (policy.paramPlaneTopology === 'rail_optimized_3tier' || param.core?.enabled) ? num(param.core?.count) : 0;
   const paramSpineCount = num(param.spine?.count);
   const paramLeafCount = num(param.leaf?.count);
+  const paramStoLeafCount = paramStorageMode === 'dedicated' ? num(param.storageLeaf?.count) : 0;
 
   const dataSpineCount = policy.storagePlaneMode === 'dedicated' ? num(data.spine?.count) : 0;
-  const dataLeafCount = policy.storagePlaneMode === 'converged' ? 0 : num(data.leaf?.count);
+  const dataLeafCount = (policy.storagePlaneMode === 'converged' || policy.storagePlaneMode === 'none') ? 0 : num(data.leaf?.count);
 
   const bizAggCount = biz.agg?.enabled ? num(biz.agg.count) : 0;
   const bizLeafCount = num(biz.leaf?.count);
@@ -138,14 +158,14 @@ export function validateAndSummarize(config) {
 
   const totalSwitches =
     coreCount +
-    paramCoreCount + paramSpineCount + paramLeafCount +
+    paramCoreCount + paramSpineCount + paramLeafCount + paramStoLeafCount +
     dataSpineCount + dataLeafCount +
     bizAggCount + bizLeafCount +
     mgmtAggCount + mgmtLeafCount;
 
   const totalNetMgmtPorts =
     routerCount + fwCount + lbCount + coreCount +
-    paramCoreCount + paramSpineCount + paramLeafCount +
+    paramCoreCount + paramSpineCount + paramLeafCount + paramStoLeafCount +
     dataSpineCount + dataLeafCount +
     bizAggCount + bizLeafCount + mgmtAggCount;
 
@@ -155,71 +175,160 @@ export function validateAndSummarize(config) {
   const alerts = [];
   const planeStatus = {};
 
-  // 3. 参数面校验
+  // 3. 参数面校验（支持计算 Leaf 与独立 Param-Sto-Leaf 分池 / 混插双模式）
   const pLeafDownCap = paramLeafCount * num(param.leaf?.downlinkPorts, 32);
   const pLeafUpCap = paramLeafCount * num(param.leaf?.uplinkPorts, 32);
-  const pSpineCap = paramSpineCount * num(param.spine?.ports, 64);
-  const pSpeed = num(param.leaf?.speedGbps, 400);
-  const pFabricLinks = Math.min(pLeafUpCap, pSpineCap);
-  const pRatio = formatRatio(reqParamBw, pFabricLinks * pSpeed);
-  const pUtil = pLeafDownCap > 0 ? Math.round((reqParamPorts / pLeafDownCap) * 100) : 0;
+  const pLeafSpeed = num(param.leaf?.speedGbps, 400);
+
+  const pStoLeafDownCap = paramStoLeafCount * num(param.storageLeaf?.downlinkPorts, 16);
+  const pStoLeafUpCap = paramStoLeafCount * num(param.storageLeaf?.uplinkPorts, 16);
+  const pStoLeafSpeed = num(param.storageLeaf?.speedGbps, pLeafSpeed);
+
+  const pSpinePorts = num(param.spine?.ports, 64);
+  const pSpineSpeed = num(param.spine?.speedGbps, pLeafSpeed);
+  const pSpineCap = paramSpineCount * pSpinePorts;
+
+  const pTotalDownCap = paramStorageMode === 'dedicated' ? (pLeafDownCap + pStoLeafDownCap) : pLeafDownCap;
+  const bwUpPlan = paramStorageMode === 'dedicated'
+    ? (pLeafUpCap * pLeafSpeed + pStoLeafUpCap * pStoLeafSpeed)
+    : (pLeafUpCap * pLeafSpeed);
+  const bwSpine = pSpineCap * pSpineSpeed;
+  const pRatio = formatRatio(reqParamBw, Math.min(bwUpPlan, bwSpine));
+
+  const calcReqTarget = paramStorageMode === 'dedicated' ? reqParamCalcPorts : reqParamPorts;
+  const pCalcUtil = pLeafDownCap > 0 ? Math.round((calcReqTarget / pLeafDownCap) * 100) : 0;
+  const pStoUtil = pStoLeafDownCap > 0 ? Math.round((reqParamStoPorts / pStoLeafDownCap) * 100) : 0;
+  const pUtil = pTotalDownCap > 0 ? Math.round((reqParamPorts / pTotalDownCap) * 100) : 0;
 
   let pState = 'ok';
-  if (reqParamPorts > 0) {
-    if (pLeafDownCap < reqParamPorts) {
+  let pDeficit = 0;
+
+  if (reqParamPorts > 0 || paramStoLeafCount > 0) {
+    if (pLeafDownCap < calcReqTarget) {
       pState = 'err';
+      pDeficit += (calcReqTarget - pLeafDownCap);
       alerts.push({
         level: 'err',
         plane: '参数面',
-        message: `参数面 Leaf 下行端口不足：需要 ${reqParamPorts} 口，当前仅 ${pLeafDownCap} 口（缺口 ${reqParamPorts - pLeafDownCap} 口）。`
+        message: paramStorageMode === 'shared'
+          ? `参数面 Leaf（计算+入参混插）下行端口不足：需要 ${calcReqTarget} 口（计算${reqParamCalcPorts}+入参${reqParamStoPorts}），当前仅 ${pLeafDownCap} 口（缺口 ${calcReqTarget - pLeafDownCap} 口）。`
+          : `参数面计算 Leaf 下行端口不足：需要 ${calcReqTarget} 口，当前仅 ${pLeafDownCap} 口（缺口 ${calcReqTarget - pLeafDownCap} 口）。`
       });
     }
-    if (paramSpineCount > 0 && pSpineCap < pLeafUpCap) {
+
+    if (paramStorageMode === 'dedicated') {
+      if (reqParamStoPorts > 0 && pStoLeafDownCap < reqParamStoPorts) {
+        pState = 'err';
+        pDeficit += (reqParamStoPorts - pStoLeafDownCap);
+        alerts.push({
+          level: 'err',
+          plane: '参数面',
+          message: `参数面存储 Leaf (Param-Sto-Leaf) 下行端口不足：需要 ${reqParamStoPorts} 口，当前仅 ${pStoLeafDownCap} 口（缺口 ${reqParamStoPorts - pStoLeafDownCap} 口）。`
+        });
+      }
+      if (paramStoLeafCount > 0 && paramStoLeafCount % 2 !== 0) {
+        if (pState === 'ok') pState = 'warn';
+        alerts.push({
+          level: 'warn',
+          plane: '参数面',
+          message: `参数面存储 Leaf (Param-Sto-Leaf) 数量为奇数（${paramStoLeafCount}台），建议成对偶数部署（≥2 台）以满足存储双归 M-LAG / 多路径高可用。`
+        });
+      }
+    }
+
+    if (paramSpineCount > 0 && bwSpine < bwUpPlan) {
       if (pState !== 'err') pState = 'warn';
       alerts.push({
         level: 'warn',
         plane: '参数面',
-        message: `参数面 Spine 总端口（${pSpineCap}）小于 Leaf 上联规划端口（${pLeafUpCap}），实际收敛比为 ${pRatio}。`
+        message: `参数面 Spine 总上联带宽（${bwSpine}G）小于 Leaf 规划总上联带宽（${bwUpPlan}G），实际联合收敛比为 ${pRatio}。`
       });
     }
+
+    const totalParamLeaves = paramLeafCount + paramStoLeafCount;
+    if (paramCoreCount === 0 && paramSpineCount > 0 && totalParamLeaves > 0 && pSpinePorts < totalParamLeaves) {
+      if (pState !== 'err') pState = 'warn';
+      alerts.push({
+        level: 'warn',
+        plane: '参数面',
+        message: `单台参数面 Spine 端口数（${pSpinePorts}）小于 Leaf 总数（${totalParamLeaves}台），二层架构无法实现全互联单跳直达，建议升级高密 Spine 或启用三层 Core-Spine-Leaf。`
+      });
+    }
+
+    // Rail 轨整除校验：严格仅针对计算 Leaf 台数，不混入独立 Param-Sto-Leaf 台数
     const rails = num(policy.railsCount, 8);
     if (policy.paramPlaneTopology?.includes('rail') && rails > 0 && paramLeafCount > 0 && paramLeafCount % rails !== 0) {
       if (pState === 'ok') pState = 'warn';
       alerts.push({
         level: 'warn',
         plane: '参数面',
-        message: `已开启 ${rails} 轨 Rail-Optimized 架构，但参数面 Leaf 数量（${paramLeafCount}台）不是 ${rails} 的整数倍，建议调整为 ${Math.ceil(paramLeafCount / rails) * rails} 台。`
+        message: `已开启 ${rails} 轨 Rail-Optimized 架构，但参数面计算 Leaf 数量（${paramLeafCount}台）不是 ${rails} 的整数倍，建议调整为 ${Math.ceil(paramLeafCount / rails) * rails} 台。`
       });
     }
-    addLinks('参数面 Spine-Leaf 互联', pSpeed, pFabricLinks);
-    if (paramCoreCount > 0) {
-      const pCoreLinks = Math.min(paramCoreCount * num(param.core?.ports, 64), Math.floor(pSpineCap / 2));
-      addLinks('参数面 Core-Spine 互联', num(param.core?.speedGbps, pSpeed), pCoreLinks);
+
+    if (paramSpineCount > 0) {
+      const pFabricCalcLinks = Math.min(pLeafUpCap, pSpineCap);
+      addLinks('参数面 Spine-Leaf 互联', pLeafSpeed, pFabricCalcLinks);
+      if (paramStorageMode === 'dedicated' && paramStoLeafCount > 0) {
+        const remSpine = Math.max(0, pSpineCap - pFabricCalcLinks);
+        const pFabricStoLinks = remSpine > 0 ? Math.min(pStoLeafUpCap, remSpine) : Math.min(pStoLeafUpCap, pSpineCap);
+        addLinks('高性能存储入参 Spine-StoLeaf 互联', pStoLeafSpeed, pFabricStoLinks);
+      }
+      if (paramCoreCount > 0) {
+        const pCoreLinks = Math.min(paramCoreCount * num(param.core?.ports, 64), Math.floor(pSpineCap / 2));
+        addLinks('参数面 Core-Spine 互联', num(param.core?.speedGbps, pLeafSpeed), pCoreLinks);
+      }
     }
   }
+
   planeStatus.param = {
     state: pState,
     reqPorts: reqParamPorts,
-    capPorts: pLeafDownCap,
+    reqCalcPorts: reqParamCalcPorts,
+    reqStoPorts: reqParamStoPorts,
+    capPorts: pTotalDownCap,
+    capCalcPorts: pLeafDownCap,
+    capStoPorts: pStoLeafDownCap,
     utilPct: pUtil,
+    calcUtilPct: pCalcUtil,
+    stoUtilPct: pStoUtil,
     ratio: pRatio,
-    switches: paramCoreCount + paramSpineCount + paramLeafCount,
-    summary: pState === 'err' ? `缺口 ${reqParamPorts - pLeafDownCap} 口` : `${pUtil}% · ${pRatio.split(' ')[0] === '1' ? pRatio.replace(' (无收敛)', '') : pRatio}`
+    switches: paramCoreCount + paramSpineCount + paramLeafCount + paramStoLeafCount,
+    summary: pState === 'err'
+      ? `缺口 ${pDeficit} 口`
+      : `${pUtil}% · ${pRatio.split(' ')[0] === '1' ? pRatio.replace(' (无收敛)', '') : pRatio}`
   };
 
-  // 4. 数据面校验
+  // 4. 数据面校验（支持独立二层 / 单层 / 融合 / 全量入参免建 none）
   let dState = 'ok';
   const dLeafDownCap = dataLeafCount * num(data.leaf?.downlinkPorts, 32);
   const dLeafUpCap = dataLeafCount * num(data.leaf?.uplinkPorts, 16);
   const dSpineCap = dataSpineCount * num(data.spine?.ports, 64);
   const dSpeed = num(data.leaf?.speedGbps, 200);
+  const isDataAutoHidden = policy.storagePlaneMode === 'none' ||
+    (policy.autoHideEmptyDataPlane !== false && reqDataPorts === 0 && dataLeafCount === 0);
   const dFabricLinks = policy.storagePlaneMode === 'dedicated' ? Math.min(dLeafUpCap, dSpineCap) : 0;
-  const dRatio = policy.storagePlaneMode === 'dedicated'
-    ? formatRatio(reqDataBw, dFabricLinks * dSpeed)
-    : (policy.storagePlaneMode === 'single_tier' ? '单层直连' : '已融合至业务面');
+  const dRatio = policy.storagePlaneMode === 'converged'
+    ? '已融合至业务面'
+    : (isDataAutoHidden && reqDataPorts === 0)
+      ? '全量入参免建'
+      : policy.storagePlaneMode === 'dedicated'
+        ? formatRatio(reqDataBw, dFabricLinks * dSpeed)
+        : policy.storagePlaneMode === 'single_tier'
+          ? '单层直连'
+          : '全量入参免建';
   const dUtil = dLeafDownCap > 0 ? Math.round((reqDataPorts / dLeafDownCap) * 100) : 0;
 
-  if (policy.storagePlaneMode !== 'converged' && reqDataPorts > 0) {
+  if (policy.storagePlaneMode === 'none') {
+    if (reqDataPorts > 0) {
+      dState = 'warn';
+      alerts.push({
+        level: 'warn',
+        plane: '数据面',
+        message: `数据面已设为「不建独立数据面（全量存储入参）」，但当前仍有 ${reqDataPorts} 个数据面网卡口未清零，建议将存储迁移至参数面入参或恢复独立数据面。`
+      });
+    }
+  } else if (policy.storagePlaneMode !== 'converged' && reqDataPorts > 0) {
     if (dLeafDownCap < reqDataPorts) {
       dState = 'err';
       alerts.push({
@@ -247,7 +356,11 @@ export function validateAndSummarize(config) {
     switches: dataSpineCount + dataLeafCount,
     summary: policy.storagePlaneMode === 'converged'
       ? '融合模式'
-      : (dState === 'err' ? `缺口 ${reqDataPorts - dLeafDownCap} 口` : `${dUtil}% · ${dRatio}`)
+      : (isDataAutoHidden && reqDataPorts === 0)
+        ? '全量入参免建'
+        : policy.storagePlaneMode === 'none'
+          ? '免建(有待迁移口)'
+          : (dState === 'err' ? `缺口 ${reqDataPorts - dLeafDownCap} 口` : `${dUtil}% · ${dRatio}`)
   };
 
   // 5. 业务面校验
@@ -347,12 +460,13 @@ export function validateAndSummarize(config) {
   const deviceBom = [];
   for (const s of servers) {
     if (num(s.count) > 0) {
+      const paramLabel = s.category === 'param_storage' ? '入参' : '参数';
       deviceBom.push({
         domain: '南向资源池',
         role: s.name,
         model: s.model,
         count: num(s.count),
-        note: `参数${num(s.nics?.param?.ports)}×${num(s.nics?.param?.speedGbps)}G / 数据${num(s.nics?.data?.ports)}×${num(s.nics?.data?.speedGbps)}G / 业务${num(s.nics?.biz?.ports)}×${num(s.nics?.biz?.speedGbps)}G`
+        note: `${paramLabel}${num(s.nics?.param?.ports)}×${num(s.nics?.param?.speedGbps)}G / 数据${num(s.nics?.data?.ports)}×${num(s.nics?.data?.speedGbps)}G / 业务${num(s.nics?.biz?.ports)}×${num(s.nics?.biz?.speedGbps)}G`
       });
     }
   }
@@ -364,6 +478,7 @@ export function validateAndSummarize(config) {
   if (paramCoreCount > 0) deviceBom.push({ domain: '参数面', role: '参数面 Core', model: param.core.model, count: paramCoreCount, note: `${param.core.ports}×${param.core.speedGbps}GE` });
   if (paramSpineCount > 0) deviceBom.push({ domain: '参数面', role: '参数面 Spine', model: param.spine.model, count: paramSpineCount, note: `${param.spine.ports}×${param.spine.speedGbps}GE` });
   if (paramLeafCount > 0) deviceBom.push({ domain: '参数面', role: '参数面 Leaf', model: param.leaf.model, count: paramLeafCount, note: `${param.leaf.downlinkPorts}下+${param.leaf.uplinkPorts}上 (${param.leaf.speedGbps}GE)` });
+  if (paramStoLeafCount > 0) deviceBom.push({ domain: '参数面', role: '参数面存储 Leaf (Param-Sto-Leaf)', model: param.storageLeaf?.model || '32×400GE 无损存储接入交换机', count: paramStoLeafCount, note: `${num(param.storageLeaf?.downlinkPorts, 16)}下+${num(param.storageLeaf?.uplinkPorts, 16)}上 (${num(param.storageLeaf?.speedGbps, pLeafSpeed)}GE)` });
 
   if (dataSpineCount > 0) deviceBom.push({ domain: '数据面', role: '存储 Spine', model: data.spine.model, count: dataSpineCount, note: `${data.spine.ports}×${data.spine.speedGbps}GE` });
   if (dataLeafCount > 0) deviceBom.push({ domain: '数据面', role: '存储 Leaf', model: data.leaf.model, count: dataLeafCount, note: `${data.leaf.downlinkPorts}下+${data.leaf.uplinkPorts}上 (${data.leaf.speedGbps}GE)` });
@@ -382,6 +497,7 @@ export function validateAndSummarize(config) {
       gpuServers: totalGpuServers,
       gpuCards: totalGpuCards,
       cpuServers: totalCpuServers,
+      paramStorageNodes: totalParamStorageNodes,
       storageNodes: totalStorageNodes,
       opsNodes: totalOpsNodes,
       switches: totalSwitches,
@@ -403,26 +519,59 @@ export function autoBalanceSwitches(config) {
   const net = config.networkDevices;
   const policy = config.architecturePolicy;
 
-  // 1. 参数面配平（满足下行接入容量 + Rail 整除 + 无收敛 1:1 上联 Spine 推算）
-  const reqParam = summary.planeStatus.param.reqPorts;
-  if (reqParam > 0) {
+  if (!net.paramPlane.storageLeaf) {
+    net.paramPlane.storageLeaf = {
+      enabled: false,
+      model: '32×400GE 无损存储接入交换机',
+      count: 0,
+      downlinkPorts: 16,
+      uplinkPorts: 16,
+      speedGbps: num(net.paramPlane.leaf?.speedGbps, 400),
+      mlag: true
+    };
+  }
+
+  // 1. 参数面配平（支持独立 Param-Sto-Leaf 分池与混插合用双模式，联合推算共享 Spine）
+  const paramStorageMode = policy.paramStorageMode === 'shared' ? 'shared' : 'dedicated';
+  const reqParamTotal = summary.planeStatus.param.reqPorts;
+  const reqCalc = summary.planeStatus.param.reqCalcPorts;
+  const reqSto = summary.planeStatus.param.reqStoPorts;
+
+  if (reqParamTotal > 0) {
     const leafDown = Math.max(1, num(net.paramPlane.leaf.downlinkPorts, 32));
     const leafUp = Math.max(1, num(net.paramPlane.leaf.uplinkPorts, 32));
+    const stoLeafDown = Math.max(1, num(net.paramPlane.storageLeaf.downlinkPorts, 16));
+    const stoLeafUp = Math.max(1, num(net.paramPlane.storageLeaf.uplinkPorts, 16));
     const spinePorts = Math.max(1, num(net.paramPlane.spine.ports, 64));
     const rails = policy.paramPlaneTopology?.includes('rail') ? Math.max(1, num(policy.railsCount, 8)) : 2;
 
-    let calcLeaf = Math.ceil(reqParam / leafDown);
-    if (calcLeaf < rails && reqParam >= rails) {
-      calcLeaf = rails;
-    } else if (calcLeaf > rails) {
-      calcLeaf = Math.ceil(calcLeaf / rails) * rails;
-    } else {
-      calcLeaf = Math.max(2, calcLeaf % 2 === 0 ? calcLeaf : calcLeaf + 1);
+    const calcTarget = paramStorageMode === 'shared' ? reqParamTotal : reqCalc;
+    let calcLeaf = 0;
+    if (calcTarget > 0) {
+      calcLeaf = Math.ceil(calcTarget / leafDown);
+      if (calcLeaf < rails && calcTarget >= rails) {
+        calcLeaf = rails;
+      } else if (calcLeaf > rails) {
+        calcLeaf = Math.ceil(calcLeaf / rails) * rails;
+      } else {
+        calcLeaf = Math.max(2, calcLeaf % 2 === 0 ? calcLeaf : calcLeaf + 1);
+      }
     }
 
-    const totalUpLinks = calcLeaf * leafUp;
-    let calcSpine = Math.max(2, Math.ceil(totalUpLinks / spinePorts));
-    if (calcSpine % 2 !== 0) calcSpine += 1;
+    let calcStoLeaf = 0;
+    if (paramStorageMode === 'dedicated' && reqSto > 0) {
+      calcStoLeaf = Math.max(2, Math.ceil(reqSto / stoLeafDown));
+      if (calcStoLeaf % 2 !== 0) calcStoLeaf += 1;
+      net.paramPlane.storageLeaf.enabled = true;
+      net.paramPlane.storageLeaf.count = calcStoLeaf;
+    } else {
+      net.paramPlane.storageLeaf.enabled = false;
+      net.paramPlane.storageLeaf.count = 0;
+    }
+
+    const totalUpLinks = calcLeaf * leafUp + calcStoLeaf * stoLeafUp;
+    let calcSpine = totalUpLinks > 0 ? Math.max(2, Math.ceil(totalUpLinks / spinePorts)) : 0;
+    if (calcSpine > 0 && calcSpine % 2 !== 0) calcSpine += 1;
 
     net.paramPlane.leaf.count = calcLeaf;
     net.paramPlane.spine.count = calcSpine;
@@ -439,13 +588,15 @@ export function autoBalanceSwitches(config) {
     }
   } else {
     net.paramPlane.leaf.count = 0;
+    net.paramPlane.storageLeaf.count = 0;
+    net.paramPlane.storageLeaf.enabled = false;
     net.paramPlane.spine.count = 0;
     net.paramPlane.core.count = 0;
   }
 
   // 2. 数据面配平
   const reqData = summary.planeStatus.data.reqPorts;
-  if (policy.storagePlaneMode !== 'converged' && reqData > 0) {
+  if (policy.storagePlaneMode !== 'converged' && policy.storagePlaneMode !== 'none' && reqData > 0) {
     const dLeafDown = Math.max(1, num(net.dataPlane.leaf.downlinkPorts, 32));
     const dLeafUp = Math.max(1, num(net.dataPlane.leaf.uplinkPorts, 16));
     const dSpinePorts = Math.max(1, num(net.dataPlane.spine.ports, 64));

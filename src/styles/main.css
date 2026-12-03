@@ -485,9 +485,30 @@ select:focus {
 }
 
 .nic-cell.param { border-top-color: var(--plane-param); }
+.nic-cell.param-sto { border-top-color: var(--plane-param-sto); background: var(--plane-param-sto-bg); }
+.nic-cell.param-sto .nic-title { color: var(--plane-param-sto); }
 .nic-cell.data  { border-top-color: var(--plane-data); }
 .nic-cell.biz   { border-top-color: var(--plane-biz); }
 .nic-cell.mgmt  { border-top-color: var(--plane-mgmt); }
+
+.subpool-box {
+  background: var(--plane-param-sto-bg);
+  border: 1px solid var(--plane-param-sto-border);
+  border-radius: 7px;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.subpool-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--plane-param-sto);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
 
 .nic-cell .nic-title {
   font-size: 11px;

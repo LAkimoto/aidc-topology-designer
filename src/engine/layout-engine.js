@@ -145,6 +145,9 @@ export function buildTopologyLayout(config, summary) {
   const has3TierParam = visible.param &&
     (policy.paramPlaneTopology === 'rail_optimized_3tier' || net.paramPlane?.core?.enabled) &&
     Number(net.paramPlane?.core?.count) > 0;
+  const hasParamStoLeaf = visible.param &&
+    policy.paramStorageMode !== 'shared' &&
+    Number(net.paramPlane?.storageLeaf?.count) > 0;
 
   // =========================================================================
   // 1. 预先构造四个中部平面的层级定义与槽位，基于真实内容精确计算各泳道最小所需宽度
@@ -215,30 +218,68 @@ export function buildTopologyLayout(config, summary) {
         detail: `${net.paramPlane.spine.ports}×${net.paramPlane.spine.speedGbps}GE 无阻塞核心`
       });
     }
-    tiers.push({
+
+    const calcLeafSpec = {
       roleKey: 'leaf',
       title: 'Param-Leaf',
-      tooltipRole: '参数面 Leaf 交换机',
+      tooltipRole: '参数面计算 Leaf 交换机',
       model: net.paramPlane?.leaf?.model || '64×400GE',
       count: net.paramPlane?.leaf?.count || 0,
       railMode: isRail,
       maxExpanded: 4,
-      compactRepresentative: false,
-      utilPct: summary.planeStatus.param.utilPct,
+      compactRepresentative: hasParamStoLeaf,
+      utilPct: hasParamStoLeaf ? summary.planeStatus.param.calcUtilPct : summary.planeStatus.param.utilPct,
       uplinkLabel: `${net.paramPlane?.leaf?.uplinkPorts || 32}×${net.paramPlane?.leaf?.speedGbps || 400}GE RoCEv2`,
       detail: `下行 ${net.paramPlane?.leaf?.downlinkPorts}×${net.paramPlane?.leaf?.speedGbps}GE · 收敛比 ${summary.planeStatus.param.ratio}`
-    });
+    };
+
+    if (hasParamStoLeaf) {
+      const stoCfg = net.paramPlane.storageLeaf;
+      const stoCount = Number(stoCfg.count) || 0;
+      const stoLeafSpec = {
+        roleKey: 'sto_leaf',
+        subPlane: 'param_sto',
+        title: 'Param-Sto-Leaf',
+        tooltipRole: '参数面高性能入参存储 Leaf 交换机',
+        model: stoCfg.model || '32×400GE 无损存储接入交换机',
+        count: stoCount,
+        railMode: false,
+        showMlag: stoCfg.mlag !== false && stoCount >= 2,
+        maxExpanded: 2,
+        compactRepresentative: true,
+        utilPct: summary.planeStatus.param.stoUtilPct,
+        uplinkLabel: `${stoCfg.uplinkPorts || 16}×${stoCfg.speedGbps || 400}GE 入参上联`,
+        detail: `入参存储专池：下行 ${stoCfg.downlinkPorts || 16}×${stoCfg.speedGbps || 400}GE · 利用率 ${summary.planeStatus.param.stoUtilPct}%`
+      };
+      tiers.push({
+        dualSubPools: true,
+        roleKey: 'leaf_dual',
+        uplinkLabel: calcLeafSpec.uplinkLabel,
+        leftPool: calcLeafSpec,
+        rightPool: stoLeafSpec
+      });
+    } else {
+      tiers.push(calcLeafSpec);
+    }
+
     planeTierSpecs.param = {
-      title: `三、参数面 / 智算 RDMA 计算网${isRail ? `（${policy.railsCount || 8}轨）` : ''}`,
+      title: `三、参数面 / 智算 RDMA ${hasParamStoLeaf ? '算存' : '计算'}网${isRail ? `（${policy.railsCount || 8}轨）` : ''}`,
       badge: summary.planeStatus.param.summary,
       status: summary.planeStatus.param.state,
       highlight: true,
-      minBaseW: displayMode === 'stacked' ? 380 : 540,
+      minBaseW: displayMode === 'stacked' ? (hasParamStoLeaf ? 480 : 380) : 540,
       tiers
     };
   }
 
-  if (visible.data && policy.storagePlaneMode !== 'converged') {
+  const showDataZone = visible.data &&
+    policy.storagePlaneMode !== 'converged' &&
+    policy.storagePlaneMode !== 'none' &&
+    !(policy.autoHideEmptyDataPlane !== false &&
+      summary.planeStatus.data.reqPorts === 0 &&
+      Number(net.dataPlane?.leaf?.count || 0) === 0);
+
+  if (showDataZone) {
     const tiers = [];
     if (policy.storagePlaneMode === 'dedicated' && Number(net.dataPlane?.spine?.count) > 0) {
       tiers.push({
@@ -312,24 +353,50 @@ export function buildTopologyLayout(config, summary) {
 
   const activeMidPlanes = ['biz', 'param', 'data', 'mgmt'].filter((k) => Boolean(planeTierSpecs[k]));
   const ellipsisW = 68;
+  const subPoolGap = 28;
   const requiredPlaneWidths = {};
 
   for (const k of activeMidPlanes) {
     const spec = planeTierSpecs[k];
     let needW = spec.minBaseW;
+    const minCardW = displayMode === 'stacked' ? 190 : 114;
     for (const tier of spec.tiers) {
-      const slots = makeDisplaySlots(tier.count, displayMode, {
-        maxExpanded: tier.maxExpanded,
-        prefix: tier.prefix || '#',
-        railMode: tier.railMode,
-        railsCount: policy.railsCount || 8,
-        compactRepresentative: tier.compactRepresentative
-      });
-      tier._slots = slots;
-      const gap = tier.showMlag && displayMode !== 'stacked' ? 22 : 12;
-      const minCardW = displayMode === 'stacked' ? 190 : 114;
-      const rowNeed = calcRowMinWidth(slots, minCardW, ellipsisW, gap, 18);
-      if (rowNeed > needW) needW = rowNeed;
+      if (tier.dualSubPools) {
+        const leftSlots = makeDisplaySlots(tier.leftPool.count, displayMode, {
+          maxExpanded: tier.leftPool.maxExpanded,
+          prefix: tier.leftPool.prefix || '#',
+          railMode: tier.leftPool.railMode,
+          railsCount: policy.railsCount || 8,
+          compactRepresentative: tier.leftPool.compactRepresentative
+        });
+        const rightSlots = makeDisplaySlots(tier.rightPool.count, displayMode, {
+          maxExpanded: tier.rightPool.maxExpanded,
+          prefix: tier.rightPool.prefix || '#',
+          railMode: false,
+          railsCount: policy.railsCount || 8,
+          compactRepresentative: tier.rightPool.compactRepresentative
+        });
+        tier.leftPool._slots = leftSlots;
+        tier.rightPool._slots = rightSlots;
+        const gapCalc = tier.leftPool.showMlag && displayMode !== 'stacked' ? 22 : 12;
+        const gapSto = tier.rightPool.showMlag && displayMode !== 'stacked' ? 22 : 12;
+        const wCalc = leftSlots.length > 0 ? calcRowMinWidth(leftSlots, minCardW, ellipsisW, gapCalc, 0) : 0;
+        const wSto = rightSlots.length > 0 ? calcRowMinWidth(rightSlots, minCardW, ellipsisW, gapSto, 0) : 0;
+        const rowNeed = wCalc + (wCalc > 0 && wSto > 0 ? subPoolGap : 0) + wSto + 36;
+        if (rowNeed > needW) needW = rowNeed;
+      } else {
+        const slots = makeDisplaySlots(tier.count, displayMode, {
+          maxExpanded: tier.maxExpanded,
+          prefix: tier.prefix || '#',
+          railMode: tier.railMode,
+          railsCount: policy.railsCount || 8,
+          compactRepresentative: tier.compactRepresentative
+        });
+        tier._slots = slots;
+        const gap = tier.showMlag && displayMode !== 'stacked' ? 22 : 12;
+        const rowNeed = calcRowMinWidth(slots, minCardW, ellipsisW, gap, 18);
+        if (rowNeed > needW) needW = rowNeed;
+      }
     }
     requiredPlaneWidths[k] = Math.ceil(needW);
   }
@@ -362,6 +429,7 @@ export function buildTopologyLayout(config, summary) {
   const links = [];
   const mlagPairs = [];
   const busChannels = [];
+  const subPoolDividers = [];
 
   let cursorY = titleH + 22;
 
@@ -500,8 +568,63 @@ export function buildTopologyLayout(config, summary) {
   const midY = cursorY;
 
   let mx = padX;
-  const planeLeafAnchors = { biz: [], param: [], data: [], mgmt: [] };
+  const planeLeafAnchors = { biz: [], param: [], param_sto: [], data: [], mgmt: [] };
   const planeTopAnchors = { biz: [], mgmt: [] };
+
+  function emitRowNodes(planeKey, tierSpec, row, tierNodes) {
+    row.forEach((item, idx) => {
+      if (item.kind === 'ellipsis') {
+        ellipses.push({
+          id: `ell_${planeKey}_${tierSpec.roleKey}_${idx}`,
+          plane: planeKey,
+          subPlane: tierSpec.subPlane || undefined,
+          x: item.x,
+          y: item.y,
+          w: item.w,
+          h: item.h,
+          text: item.indexLabel
+        });
+      } else {
+        const node = {
+          id: `node_${planeKey}_${tierSpec.roleKey}_${idx}`,
+          plane: planeKey,
+          subPlane: tierSpec.subPlane || undefined,
+          roleKey: tierSpec.roleKey,
+          icon: tierSpec.icon || 'switch',
+          title: `${tierSpec.title} ${item.indexLabel}`,
+          subtitle: tierSpec.model,
+          countText: item.kind === 'stacked' ? `×${tierSpec.count}` : '',
+          stacked: item.kind === 'stacked',
+          railLabel: item.railLabel,
+          utilPct: tierSpec.utilPct,
+          x: item.x,
+          y: item.y,
+          w: item.w,
+          h: item.h,
+          oobBadge: mgmtLinkStyle === 'badge' && planeKey !== 'mgmt',
+          tooltip: {
+            role: tierSpec.tooltipRole,
+            model: tierSpec.model,
+            count: tierSpec.count,
+            detail: tierSpec.detail
+          }
+        };
+        nodes.push(node);
+        tierNodes.push(node);
+      }
+    });
+
+    // 仅当相邻两节点之间没有省略胶囊阻隔时，绘制 M-LAG 成对心跳环
+    if (tierSpec.showMlag && row.length >= 2 && row[0].kind !== 'ellipsis' && row[1].kind !== 'ellipsis' && displayMode !== 'stacked') {
+      mlagPairs.push({
+        plane: planeKey,
+        x1: tierNodes[0].x + tierNodes[0].w,
+        x2: tierNodes[1].x,
+        y: tierNodes[0].y + tierNodes[0].h / 2,
+        label: 'M-LAG'
+      });
+    }
+  }
 
   function layoutPlaneTiers(planeKey, zone, tiersConfig) {
     const tierCount = tiersConfig.length;
@@ -516,6 +639,71 @@ export function buildTopologyLayout(config, summary) {
       const y = tierCount === 1
         ? zone.y + headerOffset + (usableH - cardH) / 2
         : zone.y + headerOffset + tIdx * (cardH + vGap);
+
+      if (tier.dualSubPools) {
+        const leftSpec = tier.leftPool;
+        const rightSpec = tier.rightPool;
+        const leftSlots = leftSpec._slots || [];
+        const rightSlots = rightSpec._slots || [];
+        const gapCalc = leftSpec.showMlag && displayMode !== 'stacked' ? 22 : 12;
+        const gapSto = rightSpec.showMlag && displayMode !== 'stacked' ? 22 : 12;
+
+        const leftCardCount = leftSlots.filter((s) => s.kind !== 'ellipsis').length;
+        const rightCardCount = rightSlots.filter((s) => s.kind !== 'ellipsis').length;
+        const leftHasEll = leftSlots.some((s) => s.kind === 'ellipsis');
+        const rightHasEll = rightSlots.some((s) => s.kind === 'ellipsis');
+
+        const innerSafeW = zone.w - 32;
+        const totalGaps = Math.max(0, leftSlots.length - 1) * gapCalc +
+          Math.max(0, rightSlots.length - 1) * gapSto +
+          (leftSlots.length > 0 && rightSlots.length > 0 ? subPoolGap : 0);
+        const totalEllW = (leftHasEll ? ellipsisW : 0) + (rightHasEll ? ellipsisW : 0);
+        const availForCards = innerSafeW - totalEllW - totalGaps;
+        const maxPerCard = Math.floor(availForCards / Math.max(1, leftCardCount + rightCardCount));
+        const cardW = displayMode === 'stacked'
+          ? Math.min(200, maxPerCard)
+          : Math.min(132, Math.max(84, maxPerCard));
+
+        const leftActualW = leftSlots.length > 0 ? calcRowMinWidth(leftSlots, cardW, ellipsisW, gapCalc, 0) : 0;
+        const rightActualW = rightSlots.length > 0 ? calcRowMinWidth(rightSlots, cardW, ellipsisW, gapSto, 0) : 0;
+        const combinedW = leftActualW + (leftActualW > 0 && rightActualW > 0 ? subPoolGap : 0) + rightActualW;
+        const startX = zone.x + (zone.w - combinedW) / 2;
+
+        const leftNodes = [];
+        const rightNodes = [];
+        if (leftSlots.length > 0) {
+          const leftRow = distributeRow(leftSlots, startX, leftActualW, y, cardW, cardH, gapCalc, ellipsisW);
+          emitRowNodes(planeKey, leftSpec, leftRow, leftNodes);
+        }
+        if (rightSlots.length > 0) {
+          const rightStartX = startX + (leftActualW > 0 ? leftActualW + subPoolGap : 0);
+          const rightRow = distributeRow(rightSlots, rightStartX, rightActualW, y, cardW, cardH, gapSto, ellipsisW);
+          emitRowNodes(planeKey, rightSpec, rightRow, rightNodes);
+        }
+
+        if (leftNodes.length > 0 && rightNodes.length > 0) {
+          const divX = startX + leftActualW + subPoolGap / 2;
+          subPoolDividers.push({
+            plane: planeKey,
+            x: divX,
+            y1: Math.max(zone.y + 42, y - 16),
+            y2: y + cardH + 2,
+            leftCenterX: startX + leftActualW / 2,
+            rightCenterX: startX + leftActualW + subPoolGap + rightActualW / 2,
+            labelY: Math.max(zone.y + 48, y - 10),
+            leftLabel: '计算 Leaf 池',
+            rightLabel: '入参存储 Leaf 池'
+          });
+        }
+
+        placedByTier.push({
+          tier,
+          nodes: [...leftNodes, ...rightNodes],
+          leftNodes,
+          rightNodes
+        });
+        return;
+      }
 
       const slots = tier._slots || [];
       const countNodes = slots.filter((s) => s.kind !== 'ellipsis').length;
@@ -532,57 +720,7 @@ export function buildTopologyLayout(config, summary) {
 
       const row = distributeRow(slots, zone.x, zone.w, y, cardW, cardH, gap, ellipsisW);
       const tierNodes = [];
-
-      row.forEach((item, idx) => {
-        if (item.kind === 'ellipsis') {
-          ellipses.push({
-            id: `ell_${planeKey}_${tier.roleKey}_${idx}`,
-            plane: planeKey,
-            x: item.x,
-            y: item.y,
-            w: item.w,
-            h: item.h,
-            text: item.indexLabel
-          });
-        } else {
-          const node = {
-            id: `node_${planeKey}_${tier.roleKey}_${idx}`,
-            plane: planeKey,
-            roleKey: tier.roleKey,
-            icon: tier.icon || 'switch',
-            title: `${tier.title} ${item.indexLabel}`,
-            subtitle: tier.model,
-            countText: item.kind === 'stacked' ? `×${tier.count}` : '',
-            stacked: item.kind === 'stacked',
-            railLabel: item.railLabel,
-            utilPct: tier.utilPct,
-            x: item.x,
-            y: item.y,
-            w: item.w,
-            h: item.h,
-            oobBadge: mgmtLinkStyle === 'badge' && planeKey !== 'mgmt',
-            tooltip: {
-              role: tier.tooltipRole,
-              model: tier.model,
-              count: tier.count,
-              detail: tier.detail
-            }
-          };
-          nodes.push(node);
-          tierNodes.push(node);
-        }
-      });
-
-      // 仅当相邻两节点之间没有省略胶囊阻隔时，绘制 M-LAG 成对心跳环
-      if (tier.showMlag && row.length >= 2 && row[0].kind !== 'ellipsis' && row[1].kind !== 'ellipsis' && displayMode !== 'stacked') {
-        mlagPairs.push({
-          plane: planeKey,
-          x1: tierNodes[0].x + tierNodes[0].w,
-          x2: tierNodes[1].x,
-          y: tierNodes[0].y + tierNodes[0].h / 2,
-          label: 'M-LAG'
-        });
-      }
+      emitRowNodes(planeKey, tier, row, tierNodes);
 
       placedByTier.push({ tier, nodes: tierNodes });
     });
@@ -628,6 +766,7 @@ export function buildTopologyLayout(config, summary) {
           links.push({
             id: `link_bus_l_${planeKey}_${t}_${i}`,
             plane: planeKey,
+            subPlane: l.subPlane || undefined,
             fromId: upper[0].id,
             toId: l.id,
             relatedIds: [l.id, ...upper.map((n) => n.id)],
@@ -647,6 +786,7 @@ export function buildTopologyLayout(config, summary) {
             links.push({
               id: `link_clos_${planeKey}_${t}_${ui}_${li}`,
               plane: planeKey,
+              subPlane: l.subPlane || undefined,
               fromId: u.id,
               toId: l.id,
               path: `M ${x1} ${y1} L ${x2} ${y2}`,
@@ -685,7 +825,13 @@ export function buildTopologyLayout(config, summary) {
       if (planeKey === 'biz' || planeKey === 'mgmt') {
         planeTopAnchors[planeKey] = placed[0].nodes;
       }
-      planeLeafAnchors[planeKey] = placed[placed.length - 1].nodes;
+      const bottom = placed[placed.length - 1];
+      if (planeKey === 'param' && bottom.tier.dualSubPools) {
+        planeLeafAnchors.param = bottom.leftNodes || [];
+        planeLeafAnchors.param_sto = bottom.rightNodes || [];
+      } else {
+        planeLeafAnchors[planeKey] = bottom.nodes;
+      }
     }
 
     mx += w + zoneGapX;
@@ -737,16 +883,27 @@ export function buildTopologyLayout(config, summary) {
   cursorY = midY + midZoneH;
 
   // =========================================================================
-  // 跨平面正交汇流走廊 (Horizontal Bus Channels)
+  // 跨平面正交汇流走廊 (Horizontal Bus Channels: 4 轨 / 5 轨动态自适应)
   // =========================================================================
-  const corridorH = 74;
+  const hasParamStorageServers = servers.some(
+    (s) => (s.category === 'param_storage' || s.category === 'storage_node') && Number(s.nics?.param?.ports) > 0
+  );
+  const corridorH = hasParamStorageServers ? 88 : 74;
   const corridorTopY = cursorY + 10;
-  const laneOffsets = {
-    biz: corridorTopY + 10,
-    param: corridorTopY + 26,
-    data: corridorTopY + 42,
-    mgmt: corridorTopY + 58
-  };
+  const laneOffsets = hasParamStorageServers
+    ? {
+        biz: corridorTopY + 10,
+        param: corridorTopY + 24,
+        param_sto: corridorTopY + 38,
+        data: corridorTopY + 52,
+        mgmt: corridorTopY + 66
+      }
+    : {
+        biz: corridorTopY + 10,
+        param: corridorTopY + 26,
+        data: corridorTopY + 42,
+        mgmt: corridorTopY + 58
+      };
 
   cursorY += corridorH + 14;
 
@@ -766,13 +923,14 @@ export function buildTopologyLayout(config, summary) {
   };
   zones.push(poolZone);
 
-  const catOrder = { cpu_server: 1, gpu_server: 2, storage_node: 3, ops_node: 4 };
+  const catOrder = { cpu_server: 1, gpu_server: 2, param_storage: 3, storage_node: 4, ops_node: 5 };
   const sortedServers = [...servers].sort((a, b) => (catOrder[a.category] || 9) - (catOrder[b.category] || 9));
+  const getServerWeight = (s) => (s.category === 'gpu_server' ? 2.1 : s.category === 'param_storage' ? 1.3 : 1.15);
 
   const poolGap = 18;
   const poolInnerX = poolZone.x + 16;
   const poolInnerW = poolZone.w - 32;
-  const weightSum = sortedServers.reduce((acc, s) => acc + (s.category === 'gpu_server' ? 2.1 : 1.15), 0) || 1;
+  const weightSum = sortedServers.reduce((acc, s) => acc + getServerWeight(s), 0) || 1;
 
   let sx = poolInnerX;
   const serverNodes = [];
@@ -781,7 +939,8 @@ export function buildTopologyLayout(config, summary) {
     const availW = poolInnerW - Math.max(0, sortedServers.length - 1) * poolGap;
     const w = idx === sortedServers.length - 1
       ? Math.max(185, poolInnerX + poolInnerW - sx)
-      : Math.max(185, Math.floor(((s.category === 'gpu_server' ? 2.1 : 1.15) / weightSum) * availW));
+      : Math.max(185, Math.floor((getServerWeight(s) / weightSum) * availW));
+    const paramPrefix = s.category === 'param_storage' ? '入参' : '参数';
     const node = {
       id: `node_srv_${s.id}`,
       plane: 'pool',
@@ -802,7 +961,7 @@ export function buildTopologyLayout(config, summary) {
         role: s.name,
         model: s.model,
         count: s.count,
-        detail: `参数:${s.nics?.param?.ports || 0}×${s.nics?.param?.speedGbps || 0}G | 数据:${s.nics?.data?.ports || 0}×${s.nics?.data?.speedGbps || 0}G | 业务:${s.nics?.biz?.ports || 0}×${s.nics?.biz?.speedGbps || 0}G | BMC:${s.nics?.mgmt?.ports || 0}×1G`
+        detail: `${paramPrefix}:${s.nics?.param?.ports || 0}×${s.nics?.param?.speedGbps || 0}G | 数据:${s.nics?.data?.ports || 0}×${s.nics?.data?.speedGbps || 0}G | 业务:${s.nics?.biz?.ports || 0}×${s.nics?.biz?.speedGbps || 0}G | BMC:${s.nics?.mgmt?.ports || 0}×1G`
       }
     };
     nodes.push(node);
@@ -815,10 +974,19 @@ export function buildTopologyLayout(config, summary) {
 
   function connectPlaneToServers(planeKey) {
     if (planeKey === 'mgmt' && mgmtLinkStyle === 'badge') return;
-    const leafList = planeLeafAnchors[planeKey] || [];
+
+    const isParamStoLane = planeKey === 'param_sto';
+    const leafList = isParamStoLane
+      ? ((policy.paramStorageMode !== 'shared' && planeLeafAnchors.param_sto.length > 0)
+          ? planeLeafAnchors.param_sto
+          : planeLeafAnchors.param)
+      : (planeLeafAnchors[planeKey] || []);
     if (leafList.length === 0) return;
 
     const targetServers = serverNodes.filter((sn) => {
+      const isStoParamSrv = (sn.category === 'param_storage' || sn.category === 'storage_node') && Number(sn.nics?.param?.ports) > 0;
+      if (isParamStoLane) return isStoParamSrv;
+      if (planeKey === 'param') return !isStoParamSrv && Number(sn.nics?.param?.ports) > 0;
       if (planeKey === 'biz' && policy.storagePlaneMode === 'converged') {
         return Number(sn.nics?.biz?.ports) > 0 || Number(sn.nics?.data?.ports) > 0;
       }
@@ -827,13 +995,17 @@ export function buildTopologyLayout(config, summary) {
     if (targetServers.length === 0) return;
 
     const laneY = laneOffsets[planeKey];
+    const nicKey = isParamStoLane ? 'param' : planeKey;
+    const basePlane = isParamStoLane ? 'param' : planeKey;
+    const subPlane = isParamStoLane ? 'param_sto' : undefined;
+
     const leafXs = leafList.map((n) => n.x + n.w / 2);
     const srvAnchors = targetServers.map((sn) => ({
       node: sn,
-      x: sn.x + sn.w * nicAnchorRatios[planeKey],
+      x: sn.x + sn.w * nicAnchorRatios[nicKey],
       y: sn.y,
-      ports: Number(sn.nics?.[planeKey]?.ports || 0),
-      speed: Number(sn.nics?.[planeKey]?.speedGbps || (planeKey === 'mgmt' ? 1 : 0))
+      ports: Number(sn.nics?.[nicKey]?.ports || 0),
+      speed: Number(sn.nics?.[nicKey]?.speedGbps || (nicKey === 'mgmt' ? 1 : 0))
     }));
 
     const allXs = [...leafXs, ...srvAnchors.map((a) => a.x)];
@@ -843,7 +1015,8 @@ export function buildTopologyLayout(config, summary) {
 
     busChannels.push({
       id: `bus_${planeKey}`,
-      plane: planeKey,
+      plane: basePlane,
+      subPlane,
       x1: minX,
       x2: maxX,
       y: laneY,
@@ -855,7 +1028,8 @@ export function buildTopologyLayout(config, summary) {
       const lx = leaf.x + leaf.w / 2;
       links.push({
         id: `link_leaf_bus_${planeKey}_${idx}`,
-        plane: planeKey,
+        plane: basePlane,
+        subPlane,
         fromId: leaf.id,
         toId: targetServers[0].id,
         relatedIds: [leaf.id, ...targetServers.map((n) => n.id)],
@@ -867,10 +1041,13 @@ export function buildTopologyLayout(config, summary) {
     srvAnchors.forEach((sa, idx) => {
       const portLabel = planeKey === 'mgmt'
         ? `${sa.ports}×1G BMC`
-        : `${sa.ports}×${sa.speed}GE`;
+        : isParamStoLane
+          ? `${sa.ports}×${sa.speed}GE 入参`
+          : `${sa.ports}×${sa.speed}GE`;
       links.push({
         id: `link_bus_srv_${planeKey}_${idx}`,
-        plane: planeKey,
+        plane: basePlane,
+        subPlane,
         fromId: leafList[0].id,
         toId: sa.node.id,
         relatedIds: [...leafList.map((n) => n.id), sa.node.id],
@@ -884,7 +1061,10 @@ export function buildTopologyLayout(config, summary) {
     });
   }
 
-  ['biz', 'param', 'data', 'mgmt'].forEach(connectPlaneToServers);
+  const lanesToConnect = hasParamStorageServers
+    ? ['biz', 'param', 'param_sto', 'data', 'mgmt']
+    : ['biz', 'param', 'data', 'mgmt'];
+  lanesToConnect.forEach(connectPlaneToServers);
 
   const canvasH = poolZone.y + poolZone.h + 22 + footerH;
 
@@ -898,6 +1078,7 @@ export function buildTopologyLayout(config, summary) {
     ellipses,
     links,
     mlagPairs,
-    busChannels
+    busChannels,
+    subPoolDividers
   };
 }
