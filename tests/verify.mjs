@@ -138,10 +138,18 @@ console.log(`✅ [3/6] 全部 ${checked} 种布局组合（XML 1.0 + clipPath + 
     throw new Error(`Param-Leaf 与 Param-Sto-Leaf 未处于同一水平层级: ${calcLeaves[0].y} vs ${stoLeaves[0].y}`);
   }
   const spineIds = new Set(spines.map((s) => s.id));
-  const hasCalcUplink = layout.links.some((l) => spineIds.has(l.fromId) && calcLeaves.some((c) => c.id === l.toId));
-  const hasStoUplink = layout.links.some((l) => spineIds.has(l.fromId) && stoLeaves.some((s) => s.id === l.toId) && l.subPlane === 'param_sto');
-  if (!hasCalcUplink || !hasStoUplink) {
+  const calcLeafIdSet = new Set(calcLeaves.map((c) => c.id));
+  const stoLeafIdSet = new Set(stoLeaves.map((s) => s.id));
+  const calcUplinkLinks = layout.links.filter((l) => spineIds.has(l.fromId) && calcLeafIdSet.has(l.toId));
+  const stoUplinkLinks = layout.links.filter((l) => spineIds.has(l.fromId) && stoLeafIdSet.has(l.toId) && l.subPlane === 'param_sto');
+  if (calcUplinkLinks.length === 0 || stoUplinkLinks.length === 0) {
     throw new Error('Param-Leaf 或 Param-Sto-Leaf 缺少上联 Param-Spine 的连线');
+  }
+  const hasCalcLabel = calcUplinkLinks.some((l) => !l.subPlane && l.label && l.label.includes('32×400GE'));
+  const hasStoLabel = stoUplinkLinks.some((l) => l.label === '16×400GE 入参上联');
+  const hasWrongStoLabel = stoUplinkLinks.some((l) => l.label && l.label.includes('32×400GE'));
+  if (!hasCalcLabel || !hasStoLabel || hasWrongStoLabel) {
+    throw new Error(`双子池 Clos 上联标签异常: hasCalcLabel=${hasCalcLabel}, hasStoLabel=${hasStoLabel}, hasWrongStoLabel=${hasWrongStoLabel}`);
   }
 
   const busParam = layout.busChannels.find((b) => b.id === 'bus_param');
@@ -154,6 +162,31 @@ console.log(`✅ [3/6] 全部 ${checked} 种布局组合（XML 1.0 + clipPath + 
   if (!busParam.relatedIds.includes(gpuNode.id) || !busParamSto.relatedIds.includes(paramStoNode.id)) {
     throw new Error('GPU 或 param_storage 服务器未路由至对应正交母线');
   }
+
+  // dedicated 模式下若 storageLeaf.count=0，不应回退连入计算 Param-Leaf
+  const cfgNoStoLeaf = cloneConfig(PRESET_SCENARIOS.param_sto_1024gpu.config);
+  cfgNoStoLeaf.networkDevices.paramPlane.storageLeaf.count = 0;
+  const sumNoSto = validateAndSummarize(cfgNoStoLeaf);
+  const layNoSto = buildTopologyLayout(cfgNoStoLeaf, sumNoSto);
+  if (layNoSto.busChannels.some((b) => b.id === 'bus_param_sto')) {
+    throw new Error('dedicated 模式 storageLeaf.count=0 时不应回退生成 bus_param_sto 连入 Param-Leaf');
+  }
+}
+
+// 4b. 多服务器池防越界回归（仅保留 param 平面可见 + 8 组异构服务器池）
+{
+  const cfg = cloneConfig(PRESET_SCENARIOS.param_sto_1024gpu.config);
+  cfg.visiblePlanes = { core: false, param: true, data: false, biz: false, mgmt: false };
+  cfg.servers.push(
+    { id: 'extra_1', category: 'gpu_server', name: '推理 GPU 池 A', model: '4×GPU PCIe', count: 16, nics: { param: { ports: 2, speedGbps: 200 }, data: { ports: 0, speedGbps: 0 }, biz: { ports: 2, speedGbps: 25 }, mgmt: { ports: 1, speedGbps: 1 } } },
+    { id: 'extra_2', category: 'param_storage', name: '入参缓存池 B', model: 'NVMe 4×400G', count: 4, nics: { param: { ports: 4, speedGbps: 400 }, data: { ports: 0, speedGbps: 0 }, biz: { ports: 2, speedGbps: 25 }, mgmt: { ports: 1, speedGbps: 1 } } },
+    { id: 'extra_3', category: 'cpu_server', name: '预处理 CPU 池 C', model: '2U 双路 CPU', count: 12, nics: { param: { ports: 0, speedGbps: 0 }, data: { ports: 0, speedGbps: 0 }, biz: { ports: 2, speedGbps: 25 }, mgmt: { ports: 1, speedGbps: 1 } } }
+  );
+  const summary = validateAndSummarize(cfg);
+  const layout = buildTopologyLayout(cfg, summary);
+  const svg = renderTopologySVG(layout, cfg, summary);
+  assertXmlValid(svg, '8-pools-param-only');
+  assertLayoutGeometry(layout, '8-pools-param-only');
 }
 
 // 4b. 混插模式（shared）切换断言

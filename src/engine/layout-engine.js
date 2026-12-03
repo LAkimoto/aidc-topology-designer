@@ -401,9 +401,21 @@ export function buildTopologyLayout(config, summary) {
     requiredPlaneWidths[k] = Math.ceil(needW);
   }
 
+  const catOrder = { cpu_server: 1, gpu_server: 2, param_storage: 3, storage_node: 4, ops_node: 5 };
+  const sortedServers = [...servers].sort((a, b) => (catOrder[a.category] || 9) - (catOrder[b.category] || 9));
+  const getServerWeight = (s) => (s.category === 'gpu_server' ? 2.1 : s.category === 'param_storage' ? 1.3 : 1.15);
+  const poolGap = 18;
+  const minServerW = 185;
+  const weightSum = sortedServers.reduce((acc, s) => acc + getServerWeight(s), 0) || 1;
+  const minWeight = sortedServers.length > 0 ? Math.min(...sortedServers.map(getServerWeight)) : 1;
+  const poolRequiredW = sortedServers.length > 0
+    ? Math.max(sortedServers.length * minServerW, Math.ceil((minServerW * weightSum) / minWeight)) +
+      Math.max(0, sortedServers.length - 1) * poolGap + 32
+    : 0;
+
   const midRequiredTotalW = activeMidPlanes.reduce((acc, k) => acc + requiredPlaneWidths[k], 0) +
     Math.max(0, activeMidPlanes.length - 1) * zoneGapX;
-  const canvasW = Math.max(1520, midRequiredTotalW + padX * 2);
+  const canvasW = Math.max(1520, midRequiredTotalW + padX * 2, poolRequiredW + padX * 2);
   const innerW = canvasW - padX * 2;
 
   // 若画布因最小宽度有富余空间，按比例加宽各可见平面（绝不缩窄小于 requiredPlaneWidths）
@@ -727,10 +739,18 @@ export function buildTopologyLayout(config, summary) {
 
     for (let t = 0; t < placedByTier.length - 1; t++) {
       const upper = placedByTier[t].nodes;
-      const lower = placedByTier[t + 1].nodes;
+      const lowerTier = placedByTier[t + 1];
+      const lower = lowerTier.nodes;
       if (upper.length === 0 || lower.length === 0) continue;
 
-      const linkLabel = placedByTier[t + 1].tier.uplinkLabel || '';
+      const isDualLower = Boolean(lowerTier.tier.dualSubPools);
+      const leftNodes = isDualLower ? (lowerTier.leftNodes || []) : lower;
+      const rightNodes = isDualLower ? (lowerTier.rightNodes || []) : [];
+      const leftUplinkLabel = isDualLower ? (lowerTier.tier.leftPool.uplinkLabel || '') : (lowerTier.tier.uplinkLabel || '');
+      const rightUplinkLabel = isDualLower ? (lowerTier.tier.rightPool.uplinkLabel || '') : '';
+      const busLabel = isDualLower
+        ? [leftNodes.length > 0 ? leftUplinkLabel : '', rightNodes.length > 0 ? rightUplinkLabel : ''].filter(Boolean).join(' / ')
+        : leftUplinkLabel;
 
       if (linkStyle === 'bus' && (upper.length > 1 || lower.length > 1)) {
         const midLineY = (upper[0].y + upper[0].h + lower[0].y) / 2;
@@ -745,7 +765,7 @@ export function buildTopologyLayout(config, summary) {
           toId: lower[0].id,
           relatedIds: [...upper.map((n) => n.id), ...lower.map((n) => n.id)],
           path: `M ${minX} ${midLineY} L ${maxX} ${midLineY}`,
-          label: linkLabel,
+          label: busLabel,
           labelX: (minX + maxX) / 2,
           labelY: midLineY - 7,
           thick: true
@@ -774,15 +794,25 @@ export function buildTopologyLayout(config, summary) {
           });
         });
       } else {
-        let labeled = false;
+        const centerUpperIdx = Math.floor(upper.length / 2);
+        const leftCenterId = leftNodes.length > 0 ? leftNodes[Math.floor(leftNodes.length / 2)].id : null;
+        const rightCenterId = rightNodes.length > 0 ? rightNodes[Math.floor(rightNodes.length / 2)].id : null;
+        let leftLabeled = false;
+        let rightLabeled = false;
         upper.forEach((u, ui) => {
           lower.forEach((l, li) => {
             const x1 = u.x + u.w / 2;
             const y1 = u.y + u.h;
             const x2 = l.x + l.w / 2;
             const y2 = l.y;
-            const isCenter = !labeled && ui === Math.floor(upper.length / 2) && li === Math.floor(lower.length / 2);
-            if (isCenter) labeled = true;
+            let lbl = '';
+            if (ui === centerUpperIdx && !leftLabeled && l.id === leftCenterId) {
+              lbl = leftUplinkLabel;
+              leftLabeled = true;
+            } else if (isDualLower && ui === centerUpperIdx && !rightLabeled && l.id === rightCenterId) {
+              lbl = rightUplinkLabel;
+              rightLabeled = true;
+            }
             links.push({
               id: `link_clos_${planeKey}_${t}_${ui}_${li}`,
               plane: planeKey,
@@ -790,7 +820,7 @@ export function buildTopologyLayout(config, summary) {
               fromId: u.id,
               toId: l.id,
               path: `M ${x1} ${y1} L ${x2} ${y2}`,
-              label: isCenter ? linkLabel : '',
+              label: lbl,
               labelX: (x1 + x2) / 2,
               labelY: (y1 + y2) / 2 - 5,
               dashed: planeKey === 'mgmt'
@@ -923,24 +953,22 @@ export function buildTopologyLayout(config, summary) {
   };
   zones.push(poolZone);
 
-  const catOrder = { cpu_server: 1, gpu_server: 2, param_storage: 3, storage_node: 4, ops_node: 5 };
-  const sortedServers = [...servers].sort((a, b) => (catOrder[a.category] || 9) - (catOrder[b.category] || 9));
-  const getServerWeight = (s) => (s.category === 'gpu_server' ? 2.1 : s.category === 'param_storage' ? 1.3 : 1.15);
-
-  const poolGap = 18;
   const poolInnerX = poolZone.x + 16;
   const poolInnerW = poolZone.w - 32;
-  const weightSum = sortedServers.reduce((acc, s) => acc + getServerWeight(s), 0) || 1;
 
   let sx = poolInnerX;
   const serverNodes = [];
 
   sortedServers.forEach((s, idx) => {
     const availW = poolInnerW - Math.max(0, sortedServers.length - 1) * poolGap;
-    const w = idx === sortedServers.length - 1
-      ? Math.max(185, poolInnerX + poolInnerW - sx)
-      : Math.max(185, Math.floor((getServerWeight(s) / weightSum) * availW));
-    const paramPrefix = s.category === 'param_storage' ? '入参' : '参数';
+    const remainingMinW = (sortedServers.length - 1 - idx) * (minServerW + poolGap);
+    const maxAllowedW = Math.max(minServerW, poolInnerX + poolInnerW - sx - remainingMinW);
+    const rawW = idx === sortedServers.length - 1
+      ? (poolInnerX + poolInnerW - sx)
+      : Math.floor((getServerWeight(s) / weightSum) * availW);
+    const w = Math.min(maxAllowedW, Math.max(minServerW, rawW));
+    const isParamStoSrv = (s.category === 'param_storage' || s.category === 'storage_node') && Number(s.nics?.param?.ports) > 0;
+    const paramPrefix = isParamStoSrv ? '入参' : '参数';
     const node = {
       id: `node_srv_${s.id}`,
       plane: 'pool',
@@ -977,9 +1005,7 @@ export function buildTopologyLayout(config, summary) {
 
     const isParamStoLane = planeKey === 'param_sto';
     const leafList = isParamStoLane
-      ? ((policy.paramStorageMode !== 'shared' && planeLeafAnchors.param_sto.length > 0)
-          ? planeLeafAnchors.param_sto
-          : planeLeafAnchors.param)
+      ? (policy.paramStorageMode === 'shared' ? planeLeafAnchors.param : planeLeafAnchors.param_sto)
       : (planeLeafAnchors[planeKey] || []);
     if (leafList.length === 0) return;
 

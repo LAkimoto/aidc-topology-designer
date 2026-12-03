@@ -460,7 +460,8 @@ export function validateAndSummarize(config) {
   const deviceBom = [];
   for (const s of servers) {
     if (num(s.count) > 0) {
-      const paramLabel = s.category === 'param_storage' ? '入参' : '参数';
+      const isParamStoSrv = (s.category === 'param_storage' || s.category === 'storage_node') && num(s.nics?.param?.ports) > 0;
+      const paramLabel = isParamStoSrv ? '入参' : '参数';
       deviceBom.push({
         domain: '南向资源池',
         role: s.name,
@@ -569,8 +570,14 @@ export function autoBalanceSwitches(config) {
       net.paramPlane.storageLeaf.count = 0;
     }
 
+    const leafSpeed = Math.max(1, num(net.paramPlane.leaf.speedGbps, 400));
+    const stoLeafSpeed = Math.max(1, num(net.paramPlane.storageLeaf.speedGbps, leafSpeed));
+    const spineSpeed = Math.max(1, num(net.paramPlane.spine.speedGbps, leafSpeed));
     const totalUpLinks = calcLeaf * leafUp + calcStoLeaf * stoLeafUp;
-    let calcSpine = totalUpLinks > 0 ? Math.max(2, Math.ceil(totalUpLinks / spinePorts)) : 0;
+    const bwUpPlan = calcLeaf * leafUp * leafSpeed + calcStoLeaf * stoLeafUp * stoLeafSpeed;
+    let calcSpine = totalUpLinks > 0
+      ? Math.max(2, Math.ceil(totalUpLinks / spinePorts), Math.ceil(bwUpPlan / (spinePorts * spineSpeed)))
+      : 0;
     if (calcSpine > 0 && calcSpine % 2 !== 0) calcSpine += 1;
 
     net.paramPlane.leaf.count = calcLeaf;

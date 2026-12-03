@@ -684,6 +684,15 @@ function init() {
       count: tpl.category === 'gpu_server' ? 16 : 4,
       nics: JSON.parse(JSON.stringify(tpl.nics))
     });
+    if (
+      tpl.category === 'param_storage' &&
+      state.architecturePolicy.paramStorageMode !== 'shared' &&
+      Number(state.networkDevices.paramPlane.storageLeaf?.count || 0) === 0
+    ) {
+      state.networkDevices.paramPlane.storageLeaf.enabled = true;
+      state.networkDevices.paramPlane.storageLeaf.count = 2;
+      renderSwitchConfig();
+    }
     renderServerList();
     renderGraphAndMetrics(false);
     showToast(`已添加：${tpl.name}`);
