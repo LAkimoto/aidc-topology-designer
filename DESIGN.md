@@ -161,17 +161,22 @@ flowchart TB
 - **高可用（M-LAG / 堆叠）专属图元**：
   - 成对部署的核心交换机、业务接入 ToR、边界防火墙以及启用双归冗余的 `Param-Sto-Leaf` 自动绘制**双横线椭圆环（Peer-Link / Stack 标识）**。
 
-### 3.4 链路视觉编码规范（Color & Stroke System）
+### 3.4 链路视觉编码规范（按线缆速率规格：颜色 + 虚实 + 线宽双重编码）
 
-| 网络平面 / 链路类型 | 浅色模式主色（标书打印友好） | 深色模式主色（大屏汇报友好） | 线型与线宽 | 典型标签示例 |
-| :--- | :--- | :--- | :--- | :--- |
-| **参数面 · GPU 计算链路 (`param`)** | 深邃科技蓝 `#1D4ED8` | 电光青蓝 `#38BDF8` | 实线 `2.5px` | `8×400GE RoCEv2` |
-| **参数面 · 高性能存储入参 (`param_sto`)** | 冰川靛青 `#0284C7` *(底色 `#E0F2FE`)* | 电光靛蓝 `#818CF8` *(底色 `rgba(129,140,248,0.14)`)* | 实线 `2.3px` + `[入参]` 端子徽标 | `入参 4×400GE RDMA` |
-| **数据面 · 常规存储网 (`data`)** | 翡翠青绿 `#0D9488` | 荧光翠绿 `#2DD4BF` | 实线 `2.0px` | `2×200GE Storage` |
-| **业务面（25G / 100G 业务）** | 琥珀紫蓝 `#6D28D9` | 亮紫罗兰 `#A78BFA` | 实线 `1.8px` | `2×25GE Bond` |
-| **核心汇聚及北向出口** | 沉稳绛红/深橙 `#C2410C` | 珊瑚亮橙 `#FB923C` | 双实线 `2.2px` | `2×100GE Uplink` |
-| **管理面（1G BMC / 10G 上联）** | 石墨灰 `#64748B` | 银灰 `#94A3B8` | 虚线 `1.2px` (`4,3`) | `1GE BMC / OOB` |
-| **M-LAG / 堆叠心跳线** | 琥珀金 `#D97706` | 亮金 `#FBBF24` | 双横线 + 圆环 | `M-LAG Peer-Link` |
+画布采用 **「泳道与设备卡片分平面，所有连线与母线分线缆规格」** 的双维正交视觉体系（全局统一启用，不增设冗余着色模式开关，严守 KISS 原则）：
+- **区域与设备识别**：五大泳道边框、设备卡片左侧色条、服务器顶部网卡锚点端子（`[业]` `[参]` `[入参]` `[数]` `[管]`）继续保留所属网络平面/子池语义色；
+- **线缆规格识别**：全画布所有设备互联线与汇流母线均按实际线缆速率 `speedGbps` 映射至以下 **7 档标准规格**，每档拥有全局唯一的**「专属颜色 + 虚实线型 + 线宽阶梯」**，即使黑白打印或色弱场景亦可通过虚实与粗细一眼分辨：
+
+| 速率档位 | 覆盖速率区间 | 典型物理线缆 / 模块 | 浅色模式主色（标书打印友好） | 深色模式主色（大屏高对比） | SVG 线宽与线型 (`stroke-dasharray`) | 视觉形态 | Draw.io 边样式映射 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`800G`** | `≥ 800G` | OSFP / QSFP-DD800 光缆 | 深绯红 `#BE123C` | 霓虹玫红 `#FB7185` | 外 `4.8px` + 中缝 `1.6px`（底色擦缝） | **双实线** | `shape=link;strokeWidth=1.5;` |
+| **`400G`** | `400G ~ 799G` | QSFP-DD / OSFP 无损光缆 | 深邃宝蓝 `#1D4ED8` | 电光天蓝 `#38BDF8` | `2.8px` 实线（无虚线） | **粗实线** | `strokeWidth=2.8;` |
+| **`200G`** | `200G ~ 399G` | QSFP56 光模块 / AOC | 翡翠青绿 `#0D9488` | 荧光翠青 `#2DD4BF` | `2.3px` 实线（无虚线） | **中实线** | `strokeWidth=2.3;` |
+| **`100G`** | `100G ~ 199G` | QSFP28 光模块 / AOC | 沉稳深橙 `#C2410C` | 珊瑚亮橙 `#FB923C` | `2.0px` 长虚线 (`12,4`) | **长虚线** | `dashed=1;dashPattern=12 4;strokeWidth=2;` |
+| **`25G`** | `25G ~ 99G` *(含 40G/50G)* | SFP28 光模块 / DAC 铜缆 | 皇家紫罗兰 `#7C3AED` | 亮紫罗兰 `#A78BFA` | `1.8px` 点划线 (`8,3,2,3`) | **点划线** | `dashed=1;dashPattern=8 3 2 3;strokeWidth=1.8;` |
+| **`10G`** | `10G ~ 24G` | SFP+ 万兆光口 / DAC | 琥珀金棕 `#B45309` | 亮琥珀金 `#FBBF24` | `1.5px` 短虚线 (`5,3`) | **短虚线** | `dashed=1;dashPattern=5 3;strokeWidth=1.5;` |
+| **`1G`** | `< 10G` *(默认 1GE)* | Cat6A 超六类电口网线 | 石墨灰 `#64748B` | 银灰 `#94A3B8` | `1.25px` 细点线 (`2,3`) | **细点线** | `dashed=1;dashPattern=2 3;strokeWidth=1.25;` |
+| *(辅助)* **M-LAG 心跳** | 设备间双活心跳 | Peer-Link 堆叠/心跳缆 | 琥珀金 `#D97706` | 亮金 `#FBBF24` | 双横线 + 椭圆环图元 | **M-LAG 环** | 保留专属心跳图元 |
 
 ---
 
@@ -470,16 +475,17 @@ aidc-topology-designer/
 
 ```mermaid
 flowchart LR
-    P1["Phase 1 (v1.0 ✅): 五平面确定性拓扑 + 校验配平 + SVG/PNG/JSON"] --> P2["Phase 2 (v1.5~v1.6 ✅): Draw.io/BOM导出 + 高性能存储直入参数面架构"]
+    P1["Phase 1 (v1.0 ✅): 五平面确定性拓扑 + 校验配平 + SVG/PNG/JSON"] --> P2["Phase 2 (v1.5~v1.7 🚀): Draw.io/BOM + 存储入参 + 线缆速率视觉编码"]
     P2 --> P3["Phase 3 (v2.0): 机柜落位视图联动 + 端口级布线矩阵表导出"]
 ```
 
 ### Phase 1：MVP 核心可用版（v1.0 — ✅ 已完成）
 - [x] 单文件离线打包流水线、五大架构域、三级展示粒度、双主题、端口校验与 SVG/PNG/JSON 导出。
 
-### Phase 2：工程深化与生态互通版（v1.5 ~ v1.6）
+### Phase 2：工程深化与生态互通版（v1.5 ~ v1.7）
 - [x] **Draw.io (`.drawio`) 原生文件导出**与**光模块/线缆 BOM CSV 导出**。
 - [x] **高性能存储直入参数面（存储入参，v1.6 — ✅ 已完成）**：支持独立 `Param-Sto-Leaf` 分池与计算 Leaf 混插双模式、双存储池（入参全闪池 + 数据面容量池）共存、零数据面自动收起及五轨正交专属靛青链路表达。
+- [ ] **按线缆速率规格多维视觉区分（v1.7 当前迭代）**：全局连线与汇流母线按 `800G / 400G / 200G / 100G / 25G / 10G / 1G` 实施「颜色 + 虚实 + 线宽」7 档双重编码，动态渲染底部线缆规格图例并同步至 `.drawio` 导出。
 - [ ] **多类型异构算力池混部深度支持**：支持训推旗舰池与推理池分 Pod 挂载表达。
 
 ### Phase 3：施工交付级增强版（v2.0）
@@ -488,9 +494,9 @@ flowchart LR
 
 ---
 
-## 九、 「高性能存储直入参数面（存储入参）」模块级实施与验收规范（Carbon → Neon 交付契约）
+## 九、 「高性能存储直入参数面（存储入参）」模块级实施与验收规范（v1.6 ✅ 已归档）
 
-本章节为 **Carbon** 输出的精确工程设计契约，供 **Neon** 实施 `src/` 编码与扩展 [`tests/verify.mjs`](./tests/verify.mjs) 自动化测试。
+本章节为 **Carbon** 输出的 v1.6 工程设计契约（已由 Neon 交付并合入 `main`）。
 
 ### 9.1 布局几何与防越界硬约束（[`src/engine/layout-engine.js`](./src/engine/layout-engine.js)）
 
@@ -535,19 +541,103 @@ flowchart LR
 
 Neon 提交代码前必须扩展 `tests/verify.mjs` 并确保 `npm run build && npm test` 100% 通过：
 
-1. **全量预设 × 全展示粒度几何与 XML 校验（6 套预设 × 3 种粒度 = 18 种组合）**：
-   - 所有 18 种组合生成的 SVG 100% 通过 Python `xml.etree.ElementTree.fromstring` 严格 XML 1.0 校验；
-   - `clipPath` 数量严格等于 `layout.nodes.length`；
-   - 所有泳道之间**零重叠**，所有交换机/服务器节点与省略胶囊（含 `Param-Sto-Leaf` 双子池卡片与省略胶囊）**零重叠、零越界**。
-2. **分池模式（`dedicated`）拓扑与路由专项断言**：
-   - 加载 `param_sto_1024gpu` 预设时，`zone_param` 内同时生成 `roleKey === 'leaf'`（`Param-Leaf`）与 `roleKey === 'sto_leaf'`（`Param-Sto-Leaf`）两类节点，且处于同一水平高度层级、互不重叠，均与 `Param-Spine` 存在上联连线；
-   - 正交走廊同时生成 `bus_param` 与 `bus_param_sto` 两条独立水平母线（Y 坐标不同），`GPU` 节点连入 `bus_param`，`param_storage` 节点连入 `bus_param_sto`。
-3. **混插模式（`shared`）切换断言**：
-   - 将 `param_sto_1024gpu` 切换为 `paramStorageMode = 'shared'` 并执行 `autoBalanceSwitches` 后，`storageLeaf.count === 0`，画布不渲染 `Param-Sto-Leaf` 节点，但 `param_storage` 节点仍通过 `bus_param_sto` 正交子轨道正确连入 `Param-Leaf`，且全网零端口缺口告警。
-4. **全量存储入参（零数据面自动收起）断言**：
-   - 加载 `all_in_param_256gpu`（或设置 `storagePlaneMode = 'none'` / 全网 `data.ports = 0`）时，`layout.zones` 中不包含 `zone_data`，`planeStatus.data.state === 'ok'`，其余四平面正常铺满画布且零越界。
-5. **智能配平与 Rail 独立校验断言**：
-   - 在 8 轨 `Rail-Optimized` 下配置 `64 台 8×400G GPU + 8 台 4×400G 入参存储`，执行 `autoBalanceSwitches` 后：计算 `Param-Leaf` 为 8 的整数倍（16 台），`Param-Sto-Leaf` 为偶数（2 台，合计 Leaf 18 台但**不误报** Rail 不整除告警），`Param-Spine` 按 `16×32 + 2×16 = 544` 口自动推算为 `10` 台（`64×400GE`），全网 `err` 级告警数为 `0`。
-6. **多格式导出完整性断言**：
-   - 对含存储入参的拓扑执行 `.drawio`、BOM CSV、JSON 导出，验证 `.drawio` XML 合法且包含 `Param-Sto-Leaf` 与入参存储节点，BOM CSV 包含 `参数面存储 Leaf` 设备行与 `高性能存储入参` 光模块线缆统计行。
+1. **全量预设 × 全展示粒度几何与 XML 校验（6 套预设 × 3 种粒度 = 18 种组合）**；
+2. **分池模式（`dedicated`）拓扑与路由专项断言**；
+3. **混插模式（`shared`）切换断言**；
+4. **全量存储入参（零数据面自动收起）断言**；
+5. **智能配平与 Rail 独立校验断言**；
+6. **多格式导出完整性断言**。
+
+---
+
+## 十、 「按线缆速率规格视觉区分（v1.7）」实施与验收规范（Carbon → Neon 交付契约）
+
+本章节遵循 [`DESIGN.md §1.2`](./DESIGN.md#12-核心工程与架构设计原则kiss-优先) 的 **KISS 原则**，不引入模式切换开关、不新增冗余打包文件，通过单一纯函数查表驱动全链路、图例与 Draw.io 导出的一致性升级。
+
+### 10.1 唯一事实来源：线缆速率规格字典（[`src/data/device-catalog.js`](./src/data/device-catalog.js)）
+
+直接在 `src/data/device-catalog.js`（已在 [`scripts/bundle-single-html.mjs`](./scripts/bundle-single-html.mjs) 依赖序首位，零打包脚本改动）中导出 `CABLE_SPEED_SPECS` 与 `getCableSpeedStyle(speedGbps, theme = 'light')`：
+
+```js
+export const CABLE_SPEED_SPECS = [
+  { tier: '800G', minGbps: 800, label: '800GE 双实线', light: '#be123c', dark: '#fb7185', width: 4.8, double: true,  dash: '',        drawioWidth: 1.5 },
+  { tier: '400G', minGbps: 400, label: '400GE 粗实线', light: '#1d4ed8', dark: '#38bdf8', width: 2.8, double: false, dash: '',        drawioWidth: 2.8 },
+  { tier: '200G', minGbps: 200, label: '200GE 中实线', light: '#0d9488', dark: '#2dd4bf', width: 2.3, double: false, dash: '',        drawioWidth: 2.3 },
+  { tier: '100G', minGbps: 100, label: '100GE 长虚线', light: '#c2410c', dark: '#fb923c', width: 2.0, double: false, dash: '12,4',    drawioWidth: 2.0 },
+  { tier: '25G',  minGbps: 25,  label: '25GE 点划线',  light: '#7c3aed', dark: '#a78bfa', width: 1.8, double: false, dash: '8,3,2,3', drawioWidth: 1.8 },
+  { tier: '10G',  minGbps: 10,  label: '10GE 短虚线',  light: '#b45309', dark: '#fbbf24', width: 1.5, double: false, dash: '5,3',     drawioWidth: 1.5 },
+  { tier: '1G',   minGbps: 0,   label: '1GE 细点线',   light: '#64748b', dark: '#94a3b8', width: 1.25,double: false, dash: '2,3',     drawioWidth: 1.25 }
+];
+
+export function getCableSpeedStyle(speedGbps, theme = 'light') {
+  const s = Number(speedGbps);
+  const valid = Number.isFinite(s) && s > 0 ? s : 1;
+  const spec = CABLE_SPEED_SPECS.find((item) => valid >= item.minGbps) || CABLE_SPEED_SPECS[CABLE_SPEED_SPECS.length - 1];
+  return { ...spec, color: theme === 'dark' ? spec.dark : spec.light };
+}
+```
+
+- **边界兜底**：任意自定义速率（如 `50G` → `25G` 档、`1600G` → `800G` 档、`0` / `NaN` / `undefined` → `1G` 档）均可确定性命中有效样式，绝不抛出异常或返回 `undefined`。
+
+### 10.2 全画布链路 `speedGbps` 精确透传契约（[`src/engine/layout-engine.js`](./src/engine/layout-engine.js)）
+
+确保 `layout.links` 与 `layout.busChannels` 中**每一条记录**均携带数值字段 `speedGbps`（且 `speedGbps > 0`），移除不再用于控制虚实的孤立 `dashed` / `doubleLine` 特判：
+
+1. **核心汇聚与外网出口区（`link_core_${i}`）**：
+   - 旁挂 LB（`b.bypass`）：`speedGbps = Number(wan.coreSwitches?.downlinkSpeed) || 100`，标签同步升级为 `旁挂 2×${speedGbps}GE`；
+   - WAN / 路由器 / 防火墙 / 核心交换机串接：`speedGbps = Number(wan.routers?.uplinkSpeed) || Number(wan.coreSwitches?.downlinkSpeed) || 100`。
+2. **核心交换机 → 业务面 / 管理面上联（`link_core_to_biz_*`, `link_core_to_mgmt_*`）**：
+   - 业务上联：`net.bizPlane?.agg?.enabled && agg.count > 0 ? (Number(net.bizPlane.agg.speedGbps) || 100) : (Number(net.bizPlane?.leaf?.uplinkSpeed) || 100)`；
+   - 管理上联：`net.mgmtPlane?.agg?.enabled && agg.count > 0 ? (Number(net.mgmtPlane.agg.uplinkSpeed) || Number(net.mgmtPlane.agg.downlinkSpeed) || 25) : (Number(net.mgmtPlane?.leaf?.uplinkSpeed) || 10)`，标签同步展示速率（如 `${mgmtUpSpeed}GE 管理上联`）。
+3. **四大平面内部层间链路（`link_clos_*`, `link_bus_*`）**：
+   - 在各层 spec（含 `leftPool` / `rightPool`）增加数值字段 `uplinkSpeedGbps` 并挂到对应节点（`node.uplinkSpeedGbps`）：
+     - `biz.leaf`：`Number(net.bizPlane?.leaf?.uplinkSpeed) || 100`
+     - `param.spine`（三层连 Core）：`Number(net.paramPlane?.core?.speedGbps) || Number(net.paramPlane?.spine?.speedGbps) || 400`
+     - `param.leaf`（计算池）：`Number(net.paramPlane?.leaf?.speedGbps) || 400`
+     - `param.storageLeaf`（入参存储池）：`Number(net.paramPlane?.storageLeaf?.speedGbps) || Number(net.paramPlane?.leaf?.speedGbps) || 400`
+     - `data.leaf`：`Number(net.dataPlane?.leaf?.speedGbps) || 200`
+     - `mgmt.leaf`：`Number(net.mgmtPlane?.leaf?.uplinkSpeed) || 10`
+   - `clos` 模式：每条 `u -> l` 链路取 `speedGbps: l.uplinkSpeedGbps`（使参数面内计算池 `400G` 与入参存储池 `200G` 异构上联自动呈现不同线缆样式）；
+   - `bus` 模式：水平总线与上垂线取下层最高速率 `Math.max(...lower.map((n) => Number(n.uplinkSpeedGbps) || 1))`；每条下垂线 `link_bus_l_*` 精确取 `l.uplinkSpeedGbps`。
+4. **跨平面正交汇流走廊与服务器接入支线（`bus_*`, `link_leaf_bus_*`, `link_bus_srv_*`）**：
+   - `srvAnchors` 中对 `biz` + `storagePlaneMode === 'converged'` 做完整速率/口数兜底：若 `biz.ports === 0 && data.ports > 0`，`ports` 合并计入 `data.ports`，`speed` 取 `Number(sn.nics?.biz?.speedGbps || sn.nics?.data?.speedGbps || 25)`；
+   - 服务器垂直接入支线 `link_bus_srv_*`：严格取 `speedGbps: sa.speed`（同一数据面下 `200GE` GPU/存储支线呈翡翠青中实线、`100GE` CPU 支线呈深橙长虚线）；
+   - 水平母线 `bus_*` 与交换机下垂线 `link_leaf_bus_*`：取该走廊接入目标的主导最高速率 `laneSpeed = Math.max(...srvAnchors.map((a) => a.speed), 1)`。
+
+### 10.3 SVG 双重编码渲染与动态线缆图例（[`src/render/svg-renderer.js`](./src/render/svg-renderer.js)）
+
+1. **连线与母线渲染（统一由 `getCableSpeedStyle(speedGbps, theme)` 驱动，完整衔接视觉护套与 z 序）**：
+   - `busChannels` 与 `links` 均包裹为 `<g class="topo-link" data-related="..." data-plane="..." data-speed="${st.tier}">`（完整保留 `viewport.js` 悬停链路高亮与淡出行为，并保持全部 `topo-link` 位于 `topo-zone-title` 浮层之前）；
+   - **线条背景护套（Link Casing）**：对实线档位（`!st.dash`，即 `800G / 400G / 200G`）保留背景护套 `<path stroke="${pal.bg}" stroke-width="${strokeW + 2.4}" opacity="0.85"/>` 以增强交叉清晰度；对虚线档位（`100G / 25G / 10G / 1G`）不加护套以避免割裂虚线缺口；
+   - **800G 双实线（`st.double === true`）**：同一路径叠加底色护套 → `stroke="${st.color}" stroke-width="${st.width}"` 外实线 → `stroke="${pal.bg}" stroke-width="1.6"` 中心缝，自然形成清晰双平行实线与干净正交拐角；
+   - **其余 6 档**：单 `<path>/<line>` 按 `st.color`、`st.width`（若 `l.thick` 则加粗 `+0.6px`）与 `stroke-dasharray="${st.dash}"` 渲染；
+   - **链路标签胶囊**：文字色与边框色统一采用速率色 `st.color`（胶囊边框 `stroke="${st.color}" stroke-opacity="0.45"`）。
+2. **底部动态线缆规格图例胶囊（Footer Legend Chips）**：
+   - 自动扫描当前 `layout.busChannels` 与 `layout.links` 的 `speedGbps`，按 `CABLE_SPEED_SPECS` 顺序过滤出当前拓扑实际出现的活跃速率档位（当 0 链路时回退展示 `['400G', '200G', '100G', '25G', '1G']`）；
+   - 沿用 `<rect class="topo-legend-chip" rx="12" height="24" ...>` 胶囊样式（底色 `fill="${pal.cardBg}"`、边框 `stroke="${st.color}" stroke-opacity="0.45"`），胶囊内绘制 **`34px` 真实样本线**（含 `800G` 双实线双层样本及长虚/点划/短虚/细点完整周期）+ 档位标签（如 `400GE 粗实线`、`100GE 长虚线`），确保任意相邻胶囊间距 `≥ 8px`、全部 7 档同时出现总宽 `< layout.width - 12` 绝不越界；
+   - 顶部标题栏底部色条 `topo-title-strip` 继续表达网络平面识别色（5 段，含入参存储链路时 6 段）。
+
+### 10.4 Draw.io 导出同步升级（[`src/export/export-drawio.js`](./src/export/export-drawio.js)）
+
+- 导入 `getCableSpeedStyle`；节点卡片边框仍按所属平面/子池色（`PLANE_STYLES`），所有连线（`edge="1"`）统一按 `const st = getCableSpeedStyle(l.speedGbps, 'light')` 设置：
+  - `strokeColor=${st.color};`
+  - 若 `st.double`：`shape=link;strokeWidth=${st.drawioWidth};`（Draw.io 原生双实线连接器）；
+  - 否则：`strokeWidth=${st.drawioWidth};` + 若 `st.dash` 非空追加 `dashed=1;dashPattern=${st.dash.replace(/,/g, ' ')};`；
+- 边去重键采用 `${src}->${tgt}_${l.subPlane || l.plane}_${st.tier}`，确保同节点对不同速率链路不被误去重。
+
+### 10.5 自动化测试准入标准（[`tests/verify.mjs`](./tests/verify.mjs) 必测矩阵）
+
+Neon 提交 PR 前须补充与更新以下自动化断言并保证 `npm run build && npm test` 全部通过：
+
+1. **7 档速率规格映射单测**：验证 `getCableSpeedStyle` 对 `1600 / 800 / 400 / 200 / 100 / 50 / 25 / 10 / 1 / 0 / NaN` 在浅色与深色主题下返回正确 `tier`、互异 `color`、`dash` 与 `double` 标记。
+2. **全量 18 种布局链路 `speedGbps` 与视觉不变式断言**：
+   - 每一条 `layout.links` 与 `layout.busChannels` 均携带正数 `speedGbps > 0`；
+   - 保留 `topo-zone-title` z 序不变式与 `topo-legend-chip` 间距 `≥ 8px`、右边界 `< layout.width - 12` 不变式；
+   - 同步更新色条/图例数量断言：`topo-title-strip` 段数等于活跃平面数（`5` 或含 `param_sto` 时 `6`），`topo-legend-chip` 胶囊数等于当前拓扑实际活跃线缆速率档位数。
+3. **全 7 档线缆规格（含 `800G` 双实线）同图回归断言**：构造包含 `800G / 400G / 200G / 100G / 25G / 10G / 1G` 全部 7 档速率的拓扑配置（浅色 + 深色双主题），断言：
+   - SVG 通过严格 XML 1.0 校验且几何零重叠、零越界；
+   - SVG 同时包含 `data-speed="800G"`（且存在 `stroke-width="4.8"` 双实线叠加）、`data-speed="400G"`、`data-speed="200G"`、`data-speed="100G"`（含 `stroke-dasharray="12,4"`）、`data-speed="25G"`（含 `stroke-dasharray="8,3,2,3"`）、`data-speed="10G"`（含 `stroke-dasharray="5,3"`）、`data-speed="1G"`（含 `stroke-dasharray="2,3"`）；
+   - 底部图例胶囊包含全部 7 档标签、间距 `≥ 8px` 且最右侧胶囊 `< layout.width - 12`（不越界）。
+4. **Draw.io 导出速率样式断言**：对含 `800G` 及多速率的拓扑导出 `.drawio` XML，验证 XML 合法且同时包含 `shape=link`（800G 双线）、`dashPattern=12 4`（100G 长虚线）、`dashPattern=8 3 2 3`（25G 点划线）与对应速率色值。
+
 
