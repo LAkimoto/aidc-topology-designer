@@ -56,6 +56,7 @@ export function exportDrawioFile(layout, config) {
   const edgeSet = new Set();
   for (const l of layout.links) {
     if (!l.fromId || !l.toId) continue;
+    if (l.id?.startsWith('link_leaf_bus_')) continue;
     const src = nodeCellMap.get(l.fromId);
     const tgt = nodeCellMap.get(l.toId);
     if (!src || !tgt || src === tgt) continue;

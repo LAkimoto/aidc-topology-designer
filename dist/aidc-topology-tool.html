@@ -3660,7 +3660,9 @@ function buildTopologyLayout(config, summary) {
       const speed = nicKey === 'mgmt'
         ? 1
         : isConvergedBiz
-          ? (Number(sn.nics?.biz?.speedGbps || sn.nics?.data?.speedGbps) || 25)
+          ? (rawPorts > 0
+              ? (Number(sn.nics?.biz?.speedGbps) || Number(sn.nics?.data?.speedGbps) || 25)
+              : (Number(sn.nics?.data?.speedGbps) || 25))
           : (Number(sn.nics?.[nicKey]?.speedGbps) || 1);
       return {
         node: sn,
@@ -4722,6 +4724,7 @@ function exportDrawioFile(layout, config) {
   const edgeSet = new Set();
   for (const l of layout.links) {
     if (!l.fromId || !l.toId) continue;
+    if (l.id?.startsWith('link_leaf_bus_')) continue;
     const src = nodeCellMap.get(l.fromId);
     const tgt = nodeCellMap.get(l.toId);
     if (!src || !tgt || src === tgt) continue;

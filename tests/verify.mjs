@@ -422,10 +422,25 @@ for (const theme of ['light', 'dark']) {
     throw new Error(`全 7 档图例右边界越界 (${theme}): ${lastChip.x + lastChip.w} > ${lay.width - 12}`);
   }
 }
-console.log('✅ [6/7] 全 7 档线缆规格（含 800G 双实线，浅/深双主题）同图回归断言通过');
+
+// 融合模式下 biz.ports === 0 但保留模板 biz.speedGbps=25 时，应准确取 data.speedGbps=200
+{
+  const convCfg = cloneConfig(PRESET_SCENARIOS.medium_512gpu.config);
+  convCfg.architecturePolicy.storagePlaneMode = 'converged';
+  const stoSrv = convCfg.servers.find((s) => s.category === 'storage_node');
+  stoSrv.nics.biz = { ports: 0, speedGbps: 25 };
+  stoSrv.nics.data = { ports: 4, speedGbps: 200 };
+  const convSum = validateAndSummarize(convCfg);
+  const convLay = buildTopologyLayout(convCfg, convSum);
+  const stoLink = convLay.links.find((l) => l.id.startsWith('link_bus_srv_biz_') && l.toId === `node_srv_${stoSrv.id}`);
+  if (!stoLink || stoLink.speedGbps !== 200 || stoLink.label !== '4×200GE') {
+    throw new Error(`融合模式 biz.ports=0 速率判定错误: ${JSON.stringify(stoLink)}`);
+  }
+}
+console.log('✅ [6/7] 全 7 档线缆规格（含 800G 双实线、浅/深双主题与融合模式兜底）回归断言通过');
 
 // =========================================================================
-// [7/7] 多格式导出完整性校验（Draw.io XML 速率样式 / BOM CSV / JSON）
+// [7/7] 多格式导出完整性校验（Draw.io XML 速率样式 / 无幽灵重复边 / BOM CSV / JSON）
 // =========================================================================
 const exportedBlobs = [];
 globalThis.URL.createObjectURL = (blob) => { exportedBlobs.push(blob); return 'blob:test'; };
@@ -457,6 +472,19 @@ if (
 ) {
   throw new Error('Draw.io 导出缺少 800G 双实线 (shape=link) 或 100G/25G 速率线型样式');
 }
+// 校验异构速率走廊下不会为同一 (source, target) 导出重复幽灵边，且保留真实端口标签
+const edgePairs = [...drawioXml.matchAll(/<mxCell id="e_\d+" value="([^"]*)"[^>]*edge="1"[^>]*source="([^"]+)" target="([^"]+)"/g)];
+const seenSrcTgt = new Set();
+for (const [, val, src, tgt] of edgePairs) {
+  const pairKey = `${src}->${tgt}`;
+  if (seenSrcTgt.has(pairKey)) {
+    throw new Error(`Draw.io 导出存在重复边 (${pairKey}, value="${val}")`);
+  }
+  seenSrcTgt.add(pairKey);
+}
+if (!drawioXml.includes('value="2×100GE"')) {
+  throw new Error('Draw.io 导出缺少数据面 CPU 节点 2×100GE 端口标签');
+}
 if (!bomCsv.includes('参数面存储 Leaf') || !bomCsv.includes('高性能存储入参')) {
   throw new Error('BOM CSV 导出缺少「参数面存储 Leaf」设备行或「高性能存储入参」光模块线缆统计行');
 }
@@ -465,5 +493,5 @@ if (!parsedJson.networkDevices?.paramPlane?.storageLeaf) {
   throw new Error('JSON 导出缺少 paramPlane.storageLeaf 字段');
 }
 
-console.log('✅ [7/7] Draw.io XML（含速率线型样式）/ BOM CSV / JSON 多格式导出完整性校验通过');
+console.log('✅ [7/7] Draw.io XML（速率线型 + 无幽灵重复边）/ BOM CSV / JSON 导出校验通过');
 console.log('🎉 全部自动化测试通过！');

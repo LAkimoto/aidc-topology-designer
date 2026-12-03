@@ -1059,7 +1059,9 @@ export function buildTopologyLayout(config, summary) {
       const speed = nicKey === 'mgmt'
         ? 1
         : isConvergedBiz
-          ? (Number(sn.nics?.biz?.speedGbps || sn.nics?.data?.speedGbps) || 25)
+          ? (rawPorts > 0
+              ? (Number(sn.nics?.biz?.speedGbps) || Number(sn.nics?.data?.speedGbps) || 25)
+              : (Number(sn.nics?.data?.speedGbps) || 25))
           : (Number(sn.nics?.[nicKey]?.speedGbps) || 1);
       return {
         node: sn,
